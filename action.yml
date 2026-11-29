@@ -4,7 +4,7 @@ description: >-
   "Merge pull request #N from owner/branch", body: the current PR title) and
   dry-runs release-please against it. This repo only merges via "Create a
   merge commit," and GitHub bakes the PR title into that commit's body,
-  which release-please reads as its own conventional commit — so a plain
+  which release-please reads as its own conventional commit - so a plain
   dry-run against just the PR branch's own commits can under-predict the
   real bump if the PR title has drifted from what those commits actually
   say. release-please's own release PR is answered from its manifest bump
@@ -26,6 +26,12 @@ inputs:
       set/remove the release label as a side effect of running this action.
     required: false
     default: 'true'
+  comment-on-no-release:
+    description: >-
+      Whether to post/update the preview PR comment when no releasable
+      changes are detected. Ignored if post-comment is false.
+    required: false
+    default: 'true'
   release-label:
     description: >-
       Name of the label to create (if missing) and add/remove/recolor on
@@ -44,8 +50,8 @@ inputs:
   preflight:
     description: >-
       Whether to check the calling workflow and repository for the setup
-      this action depends on — full history, merge-commit merging, the
-      `edited` activity type, release-please's own config — and report
+      this action depends on - full history, merge-commit merging, the
+      `edited` activity type, release-please's own config - and report
       anything missing, both as job annotations and at the top of the
       preview comment when post-comment is true. Warnings only: preflight
       never fails the run, and stays quiet whenever it can't tell for
@@ -73,7 +79,7 @@ outputs:
       Predicted next version (e.g. "1.2.0") if this PR were merged right
       now. Empty when there are no releasable changes, and also when a
       release would happen but the version couldn't be predicted with
-      confidence — check would-release to tell the two apart.
+      confidence - check would-release to tell the two apart.
     value: ${{ steps.extract.outputs.version }}
   would-release:
     description: Whether merging this PR would trigger a release ("true"/"false").
@@ -116,7 +122,7 @@ runs:
         # Every warning goes two places: the job's annotations, and a file
         # the comment step reads back. An annotation is only ever seen by
         # someone who thinks to open the run summary, and each of these
-        # warnings says some variant of "the version below may be wrong" —
+        # warnings says some variant of "the version below may be wrong" -
         # which has to reach whoever is about to click merge, on the PR,
         # next to the version itself.
         #
@@ -134,7 +140,7 @@ runs:
 
         # release-please walks commits back to the last release tag. A
         # shallow clone can cut that walk short, and the version computed
-        # from the truncated history looks entirely ordinary — the same
+        # from the truncated history looks entirely ordinary - the same
         # class of silent wrongness as a bootstrap replay.
         if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
           warn "This checkout is shallow, so release-please may not see back to the last release and the prediction can be wrong with nothing to indicate it. Set 'fetch-depth: 0' on the checkout step that runs before this action."
@@ -147,7 +153,7 @@ runs:
         # empty answer is treated as "can't tell" rather than "disabled".
         allow_merge=$(gh api "repos/$REPO" --jq '.allow_merge_commit // empty' 2>/dev/null || true)
         if [ "$allow_merge" = false ]; then
-          warn "This repository has merge commits disabled, so its PRs land as squashes or rebases and never produce the merge commit this action simulates. Predictions here will not match what actually lands — see the README's Requirements."
+          warn "This repository has merge commits disabled, so its PRs land as squashes or rebases and never produce the merge commit this action simulates. Predictions here will not match what actually lands - see the README's Requirements."
         fi
 
         # Without the `edited` activity type a retitled PR never re-runs,
@@ -157,7 +163,7 @@ runs:
         # Only the workflow that is running gets examined, which needs no
         # YAML parsing at all: this action does nothing except on
         # pull_request events, so that file necessarily has the trigger
-        # already, leaving one question — does it mention `edited`. Taking
+        # already, leaving one question - does it mention `edited`. Taking
         # a mention anywhere in the file (a comment included) as configured
         # is the error worth making, and scanning only this one file avoids
         # having to guess which workflows reference this action, which is
@@ -165,8 +171,8 @@ runs:
         # by SHA.
         #
         # `concurrency` is checked the same way and for a related reason.
-        # A force-push and a retitle landing together deliver two events —
-        # `synchronize` and `edited` — which start two runs against the
+        # A force-push and a retitle landing together deliver two events -
+        # `synchronize` and `edited` - which start two runs against the
         # same head SHA but different PR titles, and so different
         # predictions. Both then delete and repost this PR's comment and
         # set its label, with no ordering between them: the run that
@@ -180,42 +186,42 @@ runs:
         workflow_path="${workflow_path#"$REPO/"}"
         if [ -n "$workflow_path" ] && [ -f "$workflow_path" ]; then
           if ! grep -q 'concurrency' "$workflow_path"; then
-            warn "'$workflow_path' declares no 'concurrency' group, so two events arriving together (a force-push and a retitle, say) start two runs that both write this PR's comment and label, and whichever finishes last wins — even when it is the one holding the older PR title. Add 'concurrency: { group: <workflow>-<pr>, cancel-in-progress: true }'. See the README."
+            warn "'$workflow_path' declares no 'concurrency' group, so two events arriving together (a force-push and a retitle, say) start two runs that both write this PR's comment and label, and whichever finishes last wins - even when it is the one holding the older PR title. Add 'concurrency: { group: <workflow>-<pr>, cancel-in-progress: true }'. See the README."
           fi
           if ! grep -q 'edited' "$workflow_path"; then
-            warn "'$workflow_path' doesn't list the 'edited' pull_request activity type, which GitHub doesn't enable by default. This action reads the PR title into its prediction, so retitling a PR changes the answer — and without 'edited' that retitle triggers no run, leaving the preview comment, the release label and the 'version' output all asserting the previous prediction. See the README."
+            warn "'$workflow_path' doesn't list the 'edited' pull_request activity type, which GitHub doesn't enable by default. This action reads the PR title into its prediction, so retitling a PR changes the answer - and without 'edited' that retitle triggers no run, leaving the preview comment, the release label and the 'version' output all asserting the previous prediction. See the README."
           fi
         fi
 
-        # release-please's own configuration isn't this action's to create —
-        # it only previews an existing setup — but missing files turn the
+        # release-please's own configuration isn't this action's to create -
+        # it only previews an existing setup - but missing files turn the
         # prediction into nonsense rather than into an error.
         if [ ! -f release-please-config.json ]; then
           warn "No 'release-please-config.json' in this checkout. This action previews an existing release-please setup rather than replacing one, and release-please can't compute a release without its config."
         fi
         if [ ! -f .release-please-manifest.json ]; then
-          warn "No '.release-please-manifest.json' in this checkout, so the current version can't be read and the bump can't be classified — 'version' and 'bump-type' will come back empty."
+          warn "No '.release-please-manifest.json' in this checkout, so the current version can't be read and the bump can't be classified - 'version' and 'bump-type' will come back empty."
         elif [ -z "$PACKAGE_NAME" ] && ! jq -e 'has(".")' .release-please-manifest.json > /dev/null 2>&1; then
           # A manifest keyed by package path rather than "." (cargo-workspace
           # + linked-versions, say) has no single repo-wide version to read.
           # Guessing the manifest's first key is only right when every
-          # package in it moves together, and this check can't tell that —
+          # package in it moves together, and this check can't tell that -
           # it only sees the manifest, not the plugin config that groups
-          # packages — so it warns unconditionally rather than trying to
+          # packages - so it warns unconditionally rather than trying to
           # infer linkage from release-please-config.json's shape.
-          warn "'.release-please-manifest.json' has no '.' key, so this action is guessing the repo's version from the manifest's first key. That's only correct if every package in the manifest is kept at the same version by a linked-versions group with merge: true — set the 'package-name' input to the package this prediction should follow otherwise. See the README."
+          warn "'.release-please-manifest.json' has no '.' key, so this action is guessing the repo's version from the manifest's first key. That's only correct if every package in the manifest is kept at the same version by a linked-versions group with merge: true - set the 'package-name' input to the package this prediction should follow otherwise. See the README."
         fi
 
     # release-please's own release PR is the one PR this action must *not*
     # dry-run, because merging it moves .release-please-manifest.json to a
-    # version that has no tag or GitHub release behind it — that release is
+    # version that has no tag or GitHub release behind it - that release is
     # exactly what the PR is proposing. release-please then can't find the
     # commit of the "last release" it reads from the manifest, concludes the
     # repo still needs bootstrapping, and stops breaking out of its commit
     # walk early, so it replays the *entire* history from the first commit.
     # That both re-lists every commit ever in the changelog and lets an
     # ancient `Release-As:` footer (release-please's own bootstrap commit
-    # carries one) override the computed bump — e.g. a repo at 4.0.2 being
+    # carries one) override the computed bump - e.g. a repo at 4.0.2 being
     # told merging its 4.1.0 release PR would release 1.0.0.
     #
     # Nothing needs predicting for that PR anyway: the version merging it
@@ -257,8 +263,8 @@ runs:
 
         # Recorded so the comment can name the base commit it predicted
         # against. The base is the input that moves without anything
-        # re-running this action — another PR merging is not an event on
-        # this one — so a reader comparing this against the current tip of
+        # re-running this action - another PR merging is not an event on
+        # this one - so a reader comparing this against the current tip of
         # the base branch is the only way to tell a current preview from a
         # stale one.
         echo "base_sha=$(git rev-parse preview-base)" >> "$GITHUB_OUTPUT"
@@ -277,17 +283,17 @@ runs:
           echo "merge_sha=$(git rev-parse preview-merge)" >> "$GITHUB_OUTPUT"
         else
           # Base moved in a way that conflicts with the PR since it was
-          # opened — fall back to previewing the branch's own commits
+          # opened - fall back to previewing the branch's own commits
           # rather than failing the whole action over it. --abort itself
           # can fail here (e.g. "nothing to abort" for a conflict caught
-          # before MERGE_HEAD existed) — harmless, we're abandoning this
+          # before MERGE_HEAD existed) - harmless, we're abandoning this
           # branch either way.
           git merge --abort || true
           echo "target=$HEAD_SHA" >> "$GITHUB_OUTPUT"
         fi
 
     # The release-please-action's skip-github-pull-request/skip-github-release
-    # inputs don't give a true dry run — every output (prs_created, pr,
+    # inputs don't give a true dry run - every output (prs_created, pr,
     # version, release_created, ...) comes back completely empty when
     # creation is skipped, confirmed directly against a real run and
     # tracked upstream at
@@ -341,7 +347,7 @@ runs:
         # unless $2 is strictly newer than $1 (including when either isn't
         # a parseable X.Y.Z). A real bump always moves the version forward,
         # so "not strictly newer" means the number we got hold of can't be
-        # trusted — and reporting nothing beats reporting a wrong version.
+        # trusted - and reporting nothing beats reporting a wrong version.
         # Any prerelease/build suffix is ignored; this action only
         # classifies plain X.Y.Z releases.
         classify_bump() {
@@ -367,7 +373,7 @@ runs:
         # Which key in .release-please-manifest.json holds the version this
         # action tracks. classify_bump below can only ever compare two
         # scalar versions, so this only ever speaks to one package's
-        # history — the common layout keys the whole repo at ".". A repo
+        # history - the common layout keys the whole repo at ".". A repo
         # split into per-directory packages (release-please's
         # cargo-workspace/linked-versions plugins, say) has no "." entry at
         # all, so PACKAGE_NAME lets a caller name the package that stands
@@ -398,13 +404,13 @@ runs:
         }
 
         # The last released version, read from the manifest on the base
-        # branch — i.e. before this PR's own changes. Missing rather than
+        # branch - i.e. before this PR's own changes. Missing rather than
         # fatal: a repo configured some other way still gets a prediction
         # from release-please itself, just no bump classification.
         current_version=$(manifest_version preview-base)
 
         # The PR that adopts release-please is the one PR whose base branch
-        # has no manifest to read — because this PR is what adds it — and
+        # has no manifest to read - because this PR is what adds it - and
         # was, until this fallback, the one PR this action refused to
         # predict, on a repo where a prediction is most wanted. After the
         # merge release-please classifies the bump against the manifest as
@@ -426,13 +432,13 @@ runs:
           candidate=$(manifest_version preview-head)
         else
           # "Would open 0 pull requests" still matches /^Would open/, so
-          # the trimmed file is never actually empty — check the real count
+          # the trimmed file is never actually empty - check the real count
           # instead of relying on that file having any bytes in it.
           if grep -qE '^Would open [1-9]' dryrun-output.txt; then
             would_release=true
             # `|| true`: a heading release-please writes in some other
             # shape (a prerelease version, say) is a missing prediction,
-            # not a reason to fail the whole action — the guard below turns
+            # not a reason to fail the whole action - the guard below turns
             # it into an empty version either way.
             candidate=$(grep -oE '^## \[?[0-9]+\.[0-9]+\.[0-9]+' dryrun-output.txt | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
           fi
@@ -450,11 +456,11 @@ runs:
           if [ -n "$bump_type" ]; then
             version="$candidate"
           elif [ -z "$current_version" ]; then
-            unreliable_reason="no current version could be read from \`.release-please-manifest.json\` — neither on \`$BASE_REF\` nor in this PR's own copy of it — so there is nothing to compare a prediction against"
+            unreliable_reason="no current version could be read from \`.release-please-manifest.json\` - neither on \`$BASE_REF\` nor in this PR's own copy of it - so there is nothing to compare a prediction against"
           elif [ -z "$candidate" ]; then
-            unreliable_reason="release-please didn't report a plain \`X.Y.Z\` version for this release — this action only recognizes plain semver, so prereleases and other version shapes come back empty"
+            unreliable_reason="release-please didn't report a plain \`X.Y.Z\` version for this release - this action only recognizes plain semver, so prereleases and other version shapes come back empty"
           else
-            unreliable_reason="the version derived for this PR (\`$candidate\`) is not newer than the current \`$current_version\`. That usually means release-please couldn't find the release behind the version in \`.release-please-manifest.json\` — no \`v$current_version\` tag or GitHub release — and so replayed the whole commit history as if bootstrapping the repo. Check that \`$current_version\` was really tagged and released"
+            unreliable_reason="the version derived for this PR (\`$candidate\`) is not newer than the current \`$current_version\`. That usually means release-please couldn't find the release behind the version in \`.release-please-manifest.json\` - no \`v$current_version\` tag or GitHub release - and so replayed the whole commit history as if bootstrapping the repo. Check that \`$current_version\` was really tagged and released"
           fi
         fi
 
@@ -481,12 +487,12 @@ runs:
         echo "bump_type=$bump_type" >> "$GITHUB_OUTPUT"
 
         # The `body:` field is the exact markdown release-please would put
-        # in the real release PR/GitHub release — already valid Markdown
+        # in the real release PR/GitHub release - already valid Markdown
         # (headings, links, bold), not a code block to be displayed
         # verbatim. Strip the "body: " prefix from its first line and keep
         # everything through the line before "updates: N" (a separate,
         # non-body debug field the CLI dumps after it), dropping the
-        # fork/title/branch/draft debug lines before it entirely — the
+        # fork/title/branch/draft debug lines before it entirely - the
         # preview comment's own header already says what would happen.
         # Headings pass through untouched: the comment's own `#` header
         # already nests them a level down without rewriting anything.
@@ -495,7 +501,7 @@ runs:
         # simulated merge commit. GitHub puts the PR title in a merge
         # commit body, so release-please parses the merge commit as a
         # conventional commit of its own and lists it alongside the
-        # branch commit — two entries for one change, reading identically
+        # branch commit - two entries for one change, reading identically
         # whenever the PR title matches the commit subject. That
         # duplication is real and will be in the published changelog too.
         # What is not real is the SHA: the merge commit exists only in
@@ -515,8 +521,8 @@ runs:
               line = substr($0, 7)
               # release-please writes this body for the release PR it is
               # about to open, so it opens in the past tense. Nothing has
-              # been created here — this PR is not merged yet, and may
-              # never be — so put the lead-in in the tense the rest of the
+              # been created here - this PR is not merged yet, and may
+              # never be - so put the lead-in in the tense the rest of the
               # comment is written in. A reworded lead-in upstream just
               # does not match, and passes through as-is.
               sub(/I have created a release/, "I will create a release", line)
@@ -532,13 +538,13 @@ runs:
           # one release candidate per linked package internally, each
           # wrapped in its own identical <details><summary>version</summary>
           # block, before ever printing the single combined `updates: N`
-          # line the capture above stops at — so the body just captured can
+          # line the capture above stops at - so the body just captured can
           # already contain that same block repeated once per linked
           # package. Not verified against release-please's own source;
           # dropping repeats defensively here reads right either way this
           # turns out to be caused.
           #
-          # Only *consecutive* identical blocks collapse — `prev` resets on
+          # Only *consecutive* identical blocks collapse - `prev` resets on
           # any non-blank line that isn't part of a block, so a repeat that
           # is genuinely separated by other content is left alone. This is
           # aimed at the one observed shape, not textual dedup in general.
@@ -557,7 +563,7 @@ runs:
           ' trimmed-output.txt > trimmed-output.deduped.txt
           mv trimmed-output.deduped.txt trimmed-output.txt
 
-          # Explain the pair, but only when there is a pair to explain —
+          # Explain the pair, but only when there is a pair to explain -
           # a PR title that is not a conventional commit produces no
           # merge-commit entry at all, and a note about one would just be
           # noise.
@@ -575,7 +581,7 @@ runs:
         if [ "$base_pending" = true ] && [ "$pr_contributes" = true ] && [ -f trimmed-output.txt ]; then
           awk '
             FNR == NR { if ($0 ~ /^\* /) pending[$0] = 1; next }
-            ($0 ~ /^\* /) && ($0 in pending) { print $0 " — _already pending_"; next }
+            ($0 ~ /^\* /) && ($0 in pending) { print $0 " - _already pending_"; next }
             { print }
           ' <(sed -n '/^body: /,/^updates: [0-9]*$/p' dryrun-base-output.txt) trimmed-output.txt > trimmed-output.annotated.txt
           mv trimmed-output.annotated.txt trimmed-output.txt
@@ -585,16 +591,16 @@ runs:
         # are already distinguished, so posting it is just a `cat`.
         {
           if [ "$IS_RELEASE_PR" = true ] && [ -n "$version" ]; then
-            echo "Merging release-please's own release PR (\`$HEAD_REF\`) publishes **v$version** — a **$bump_type** bump from \`$current_version\` — and creates the matching tag and GitHub release."
+            echo "Merging release-please's own release PR (\`$HEAD_REF\`) publishes **v$version** - a **$bump_type** bump from \`$current_version\` - and creates the matching tag and GitHub release."
             echo
             echo "The changelog it would publish is this PR's own description, so there's nothing to dry-run here."
           elif [ "$IS_RELEASE_PR" = true ]; then
-            echo "⚠️ This is release-please's own release PR (\`$HEAD_REF\`), but the version it proposes couldn't be determined from \`.release-please-manifest.json\` — found \`${candidate:-nothing}\`, against \`${current_version:-nothing}\` on \`$BASE_REF\`. No version is being reported."
+            echo "⚠️ This is release-please's own release PR (\`$HEAD_REF\`), but the version it proposes couldn't be determined from \`.release-please-manifest.json\` - found \`${candidate:-nothing}\`, against \`${current_version:-nothing}\` on \`$BASE_REF\`. No version is being reported."
           elif [ -n "$unreliable_reason" ]; then
             echo "⚠️ A release would be triggered, but the version isn't being reported, because $unreliable_reason."
             echo
             # Withholding the changelog too made this comment say nothing
-            # at all about a PR that would in fact release something —
+            # at all about a PR that would in fact release something -
             # "detects nothing" is how it reads, when the doubt is only
             # over the number. release-please computed a body either way,
             # so show it, folded, and let the warning above qualify it.
@@ -627,7 +633,7 @@ runs:
           elif [ "$would_release" = true ]; then
             cat trimmed-output.txt
           else
-            echo "No releasable changes detected."
+            echo "No release planned from this PR."
           fi
         } > comment-detail.md
 
@@ -644,7 +650,9 @@ runs:
         done
 
     - name: Post preview comment
-      if: inputs.post-comment == 'true'
+      if: >-
+        inputs.post-comment == 'true' &&
+        (steps.extract.outputs.would_release == 'true' || inputs.comment-on-no-release == 'true')
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
@@ -683,7 +691,7 @@ runs:
           # Name the three inputs the prediction was computed from, so a
           # reader can tell whether it still describes the PR in front of
           # them. All three move: the head on a push, the title on a
-          # rename, and the base whenever anything else merges — and that
+          # rename, and the base whenever anything else merges - and that
           # last one re-runs nothing, since another PR merging is not an
           # event on this one.
           #
@@ -697,7 +705,7 @@ runs:
         gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file comment-body.md
 
     # A label's color is a repo-wide property of the label itself, not a
-    # per-application snapshot — recoloring it here changes how it displays
+    # per-application snapshot - recoloring it here changes how it displays
     # on every open PR currently wearing it, not just this one. That's fine
     # in practice for repos that normally only have one release-triggering
     # PR (or release-please's own release PR) open at a time. If the
