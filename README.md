@@ -326,6 +326,8 @@ permissions:
   pull-requests: write # only needed when post-comment is true
 ```
 
+On pull requests opened from forks in public repositories, GitHub provides a read-only `GITHUB_TOKEN`. The action still computes the prediction and sets step outputs, but logs a warning and skips commenting or labeling when write permissions are absent.
+
 ## Versioning
 
 Tagged releases follow semver (`v1.0.0`, `v1.1.0`, ...), with a moving major tag (`v1`) kept up to

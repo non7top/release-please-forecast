@@ -653,9 +653,9 @@ runs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         comment_ids=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
-          --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id')
+          --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id' 2>/dev/null || true)
         for id in $comment_ids; do
-          gh api -X DELETE "repos/$REPO/issues/comments/$id"
+          gh api -X DELETE "repos/$REPO/issues/comments/$id" 2>/dev/null || true
         done
 
     - name: Post preview comment
@@ -713,7 +713,9 @@ runs:
           # authoritative.
           echo "<sub>Predicted from \`${HEAD_SHA:0:7}\` merged into \`$BASE_REF\` at \`${BASE_SHA:0:7}\`, with the PR title read as \`$title_display\` · [Full run]($RUN_URL)</sub>"
         } > comment-body.md
-        gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment-body.md
+        if ! gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment-body.md; then
+          echo "::warning title=release-please-forecast::Unable to post preview comment on PR #$PR_NUMBER. This typically happens on pull requests from forks where GITHUB_TOKEN has read-only permissions."
+        fi
 
     # A label's color is a repo-wide property of the label itself, not a
     # per-application snapshot - recoloring it here changes how it displays
@@ -740,10 +742,13 @@ runs:
         PR_CONTRIBUTES: ${{ steps.extract.outputs.pr_contributes }}
         BUMP_TYPE: ${{ steps.extract.outputs.bump_type }}
       run: |
-        gh label create "$RELEASE_LABEL" --color FF0000 --force --repo "$REPO"
-        gh label create "$PENDING_LABEL" --color 6E7781 --force --repo "$REPO"
+        if ! gh label create "$RELEASE_LABEL" --color FF0000 --force --repo "$REPO" 2>/dev/null; then
+          echo "::warning title=release-please-forecast::Unable to update labels on PR #$PR_NUMBER. This typically happens on pull requests from forks where GITHUB_TOKEN has read-only permissions."
+          exit 0
+        fi
+        gh label create "$PENDING_LABEL" --color 6E7781 --force --repo "$REPO" || true
         if [ "$WOULD_RELEASE" = true ] && [ "$PR_CONTRIBUTES" = false ]; then
-          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$PENDING_LABEL" --remove-label "$RELEASE_LABEL"
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$PENDING_LABEL" --remove-label "$RELEASE_LABEL" || true
         elif [ "$WOULD_RELEASE" = true ]; then
           case "$BUMP_TYPE" in
             major) color=D93F0B ;;
@@ -751,8 +756,8 @@ runs:
             patch) color=0E8A16 ;;
             *) color=6E7781 ;;
           esac
-          gh label edit "$RELEASE_LABEL" --color "$color" --repo "$REPO"
-          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL"
+          gh label edit "$RELEASE_LABEL" --color "$color" --repo "$REPO" || true
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
         else
           gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
         fi
