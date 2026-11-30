@@ -326,7 +326,7 @@ permissions:
   pull-requests: write # only needed when post-comment is true
 ```
 
-On pull requests opened from forks in public repositories, GitHub provides a read-only `GITHUB_TOKEN`. The action still computes the prediction and sets step outputs, but logs a warning and skips commenting or labeling when write permissions are absent.
+On pull requests opened from forks in public repositories, GitHub provides a read-only `GITHUB_TOKEN`. The action still computes the prediction and sets step outputs, but logs a warning and skips commenting or labeling when the write is refused on a fork PR. The same failure on a PR from the same repository still fails the step.
 
 ## Versioning
 
