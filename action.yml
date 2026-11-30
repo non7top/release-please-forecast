@@ -265,6 +265,15 @@ runs:
         git fetch origin "$BASE_REF:refs/heads/preview-base" "refs/pull/$PR_NUMBER/head:refs/heads/preview-head"
         git checkout -b preview-merge preview-base
 
+        # The ref can have moved past the SHA in the event if the PR was
+        # pushed to after this run was queued; predict from what was fetched.
+        fetched_head_sha=$(git rev-parse preview-head)
+        if [ "$fetched_head_sha" != "$HEAD_SHA" ]; then
+          echo "::warning title=release-please-forecast::PR head moved from ${HEAD_SHA:0:7} to ${fetched_head_sha:0:7} since this run was triggered; predicting from ${fetched_head_sha:0:7}."
+          HEAD_SHA=$fetched_head_sha
+        fi
+        echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
         # Recorded so the comment can name the base commit it predicted
         # against. The base is the input that moves without anything
         # re-running this action - another PR merging is not an event on
@@ -651,11 +660,15 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         REPO: ${{ github.repository }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
+        IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
       run: |
         comment_ids=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
-          --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id' 2>/dev/null || true)
+          --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id')
         for id in $comment_ids; do
-          gh api -X DELETE "repos/$REPO/issues/comments/$id" 2>/dev/null || true
+          if ! gh api -X DELETE "repos/$REPO/issues/comments/$id"; then
+            # A fork PR's read-only token cannot delete; anywhere else it is a real failure.
+            [ "$IS_FORK" = true ] || exit 1
+          fi
         done
 
     - name: Post preview comment
@@ -668,10 +681,11 @@ runs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_TITLE: ${{ github.event.pull_request.title }}
         BASE_REF: ${{ github.event.pull_request.base.ref }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_SHA: ${{ steps.build_merge.outputs.head_sha }}
         BASE_SHA: ${{ steps.build_merge.outputs.base_sha }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         REPO: ${{ github.repository }}
+        IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
       run: |
         # The title is shown in a code span below, and a PR title is free
         # text that can contain a backtick of its own. Strip them rather
@@ -714,7 +728,8 @@ runs:
           echo "<sub>Predicted from \`${HEAD_SHA:0:7}\` merged into \`$BASE_REF\` at \`${BASE_SHA:0:7}\`, with the PR title read as \`$title_display\` · [Full run]($RUN_URL)</sub>"
         } > comment-body.md
         if ! gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment-body.md; then
-          echo "::warning title=release-please-forecast::Unable to post preview comment on PR #$PR_NUMBER. This typically happens on pull requests from forks where GITHUB_TOKEN has read-only permissions."
+          [ "$IS_FORK" = true ] || exit 1
+          echo "::warning title=release-please-forecast::Skipped the preview comment on PR #$PR_NUMBER: this is a fork PR and its GITHUB_TOKEN is read-only."
         fi
 
     # A label's color is a repo-wide property of the label itself, not a
@@ -741,14 +756,16 @@ runs:
         WOULD_RELEASE: ${{ steps.extract.outputs.would_release }}
         PR_CONTRIBUTES: ${{ steps.extract.outputs.pr_contributes }}
         BUMP_TYPE: ${{ steps.extract.outputs.bump_type }}
+        IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
       run: |
-        if ! gh label create "$RELEASE_LABEL" --color FF0000 --force --repo "$REPO" 2>/dev/null; then
-          echo "::warning title=release-please-forecast::Unable to update labels on PR #$PR_NUMBER. This typically happens on pull requests from forks where GITHUB_TOKEN has read-only permissions."
+        if ! gh label create "$RELEASE_LABEL" --color FF0000 --force --repo "$REPO"; then
+          [ "$IS_FORK" = true ] || exit 1
+          echo "::warning title=release-please-forecast::Skipped labeling PR #$PR_NUMBER: this is a fork PR and its GITHUB_TOKEN is read-only."
           exit 0
         fi
-        gh label create "$PENDING_LABEL" --color 6E7781 --force --repo "$REPO" || true
+        gh label create "$PENDING_LABEL" --color 6E7781 --force --repo "$REPO"
         if [ "$WOULD_RELEASE" = true ] && [ "$PR_CONTRIBUTES" = false ]; then
-          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$PENDING_LABEL" --remove-label "$RELEASE_LABEL" || true
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$PENDING_LABEL" --remove-label "$RELEASE_LABEL"
         elif [ "$WOULD_RELEASE" = true ]; then
           case "$BUMP_TYPE" in
             major) color=D93F0B ;;
@@ -756,8 +773,8 @@ runs:
             patch) color=0E8A16 ;;
             *) color=6E7781 ;;
           esac
-          gh label edit "$RELEASE_LABEL" --color "$color" --repo "$REPO" || true
-          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
+          gh label edit "$RELEASE_LABEL" --color "$color" --repo "$REPO"
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL"
         else
           gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
         fi
