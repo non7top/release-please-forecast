@@ -311,11 +311,13 @@ runs:
       shell: bash
       env:
         TOKEN_INPUT: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        TARGET_BRANCH: ${{ steps.build_merge.outputs.target }}
       run: |
         npx --yes release-please@^17 release-pr \
           --token="$TOKEN_INPUT" \
-          --repo-url="${{ github.repository }}" \
-          --target-branch="${{ steps.build_merge.outputs.target }}" \
+          --repo-url="$REPO" \
+          --target-branch="$TARGET_BRANCH" \
           --local \
           --local-path="$(pwd)" \
           --dry-run > dryrun-output.txt 2>&1 || true
@@ -328,10 +330,11 @@ runs:
       shell: bash
       env:
         TOKEN_INPUT: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
       run: |
         npx --yes release-please@^17 release-pr \
           --token="$TOKEN_INPUT" \
-          --repo-url="${{ github.repository }}" \
+          --repo-url="$REPO" \
           --target-branch="preview-base" \
           --local \
           --local-path="$(pwd)" \
@@ -646,11 +649,13 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
-        comment_ids=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
-          --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id')
+        comment_ids=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
+          --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id' 2>/dev/null || true)
         for id in $comment_ids; do
-          gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id"
+          gh api -X DELETE "repos/$REPO/issues/comments/$id" 2>/dev/null || true
         done
 
     - name: Post preview comment
@@ -660,12 +665,14 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_TITLE: ${{ github.event.pull_request.title }}
+        BASE_REF: ${{ github.event.pull_request.base.ref }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         BASE_SHA: ${{ steps.build_merge.outputs.base_sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        REPO: ${{ github.repository }}
       run: |
-        run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-
         # The title is shown in a code span below, and a PR title is free
         # text that can contain a backtick of its own. Strip them rather
         # than let one close the span early and spill the rest of the
@@ -687,7 +694,7 @@ runs:
             sed 's/^/> /' "$RUNNER_TEMP/preflight-warnings.md"
             echo
           fi
-          echo "What merging this PR into \`${{ github.event.pull_request.base.ref }}\` would trigger:"
+          echo "What merging this PR into \`$BASE_REF\` would trigger:"
           echo
           cat comment-detail.md
           echo
@@ -704,9 +711,11 @@ runs:
           # *same* head SHA and differ only in the title they were handed,
           # which is exactly how a stale prediction ends up looking
           # authoritative.
-          echo "<sub>Predicted from \`${HEAD_SHA:0:7}\` merged into \`${{ github.event.pull_request.base.ref }}\` at \`${BASE_SHA:0:7}\`, with the PR title read as \`$title_display\` · [Full run]($run_url)</sub>"
+          echo "<sub>Predicted from \`${HEAD_SHA:0:7}\` merged into \`$BASE_REF\` at \`${BASE_SHA:0:7}\`, with the PR title read as \`$title_display\` · [Full run]($RUN_URL)</sub>"
         } > comment-body.md
-        gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file comment-body.md
+        if ! gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment-body.md; then
+          echo "::warning title=release-please-forecast::Unable to post preview comment on PR #$PR_NUMBER. This typically happens on pull requests from forks where GITHUB_TOKEN has read-only permissions."
+        fi
 
     # A label's color is a repo-wide property of the label itself, not a
     # per-application snapshot - recoloring it here changes how it displays
@@ -727,22 +736,28 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         RELEASE_LABEL: ${{ inputs.release-label }}
         PENDING_LABEL: ${{ inputs.pending-label }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        WOULD_RELEASE: ${{ steps.extract.outputs.would_release }}
+        PR_CONTRIBUTES: ${{ steps.extract.outputs.pr_contributes }}
+        BUMP_TYPE: ${{ steps.extract.outputs.bump_type }}
       run: |
-        gh label create "$RELEASE_LABEL" --color FF0000 --force --repo "${{ github.repository }}"
-        gh label create "$PENDING_LABEL" --color 6E7781 --force --repo "${{ github.repository }}"
-        pr="${{ github.event.pull_request.number }}"
-        repo="${{ github.repository }}"
-        if [ "${{ steps.extract.outputs.would_release }}" = true ] && [ "${{ steps.extract.outputs.pr_contributes }}" = false ]; then
-          gh pr edit "$pr" --repo "$repo" --add-label "$PENDING_LABEL" --remove-label "$RELEASE_LABEL"
-        elif [ "${{ steps.extract.outputs.would_release }}" = true ]; then
-          case "${{ steps.extract.outputs.bump_type }}" in
+        if ! gh label create "$RELEASE_LABEL" --color FF0000 --force --repo "$REPO" 2>/dev/null; then
+          echo "::warning title=release-please-forecast::Unable to update labels on PR #$PR_NUMBER. This typically happens on pull requests from forks where GITHUB_TOKEN has read-only permissions."
+          exit 0
+        fi
+        gh label create "$PENDING_LABEL" --color 6E7781 --force --repo "$REPO" || true
+        if [ "$WOULD_RELEASE" = true ] && [ "$PR_CONTRIBUTES" = false ]; then
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$PENDING_LABEL" --remove-label "$RELEASE_LABEL" || true
+        elif [ "$WOULD_RELEASE" = true ]; then
+          case "$BUMP_TYPE" in
             major) color=D93F0B ;;
             minor) color=FBCA04 ;;
             patch) color=0E8A16 ;;
             *) color=6E7781 ;;
           esac
-          gh label edit "$RELEASE_LABEL" --color "$color" --repo "$repo"
-          gh pr edit "$pr" --repo "$repo" --add-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL"
+          gh label edit "$RELEASE_LABEL" --color "$color" --repo "$REPO" || true
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
         else
-          gh pr edit "$pr" --repo "$repo" --remove-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$RELEASE_LABEL" --remove-label "$PENDING_LABEL" || true
         fi
