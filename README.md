@@ -251,6 +251,7 @@ This action only runs anything meaningful on `pull_request` events - it reads
 - The calling workflow should declare a `concurrency` group keyed per PR, or two runs racing can
   leave the older one's prediction on the PR - see
   [Why the concurrency group matters](#why-the-concurrency-group-matters).
+- The runner environment must have `git`, `bash`, `node`/`npm`/`npx`, `gh` CLI, and `jq` installed and available in `PATH` (all preinstalled on GitHub-hosted `ubuntu-latest` runners).
 
 ## Preflight checks
 
