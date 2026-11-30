@@ -262,7 +262,7 @@ runs:
         BASE_REF: ${{ github.event.pull_request.base.ref }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        git fetch origin "$BASE_REF:refs/heads/preview-base" "$HEAD_SHA:refs/heads/preview-head"
+        git fetch origin "$BASE_REF:refs/heads/preview-base" "refs/pull/$PR_NUMBER/head:refs/heads/preview-head"
         git checkout -b preview-merge preview-base
 
         # Recorded so the comment can name the base commit it predicted
