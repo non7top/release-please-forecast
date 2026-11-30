@@ -242,10 +242,13 @@ runs:
       env:
         HEAD_REF: ${{ github.head_ref }}
         PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
       run: |
         is_release_pr=false
+        # release-please only opens its PRs from branches in the base repo, so
+        # a fork branch with this prefix is not one.
         case "$HEAD_REF" in
-          release-please--*) is_release_pr=true ;;
+          release-please--*) [ "$IS_FORK" = true ] || is_release_pr=true ;;
         esac
         if printf '%s' "$PR_LABELS" | grep -qF '"autorelease: pending"'; then
           is_release_pr=true
@@ -262,8 +265,11 @@ runs:
         BASE_REF: ${{ github.event.pull_request.base.ref }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        git fetch origin "$BASE_REF:refs/heads/preview-base" "refs/pull/$PR_NUMBER/head:refs/heads/preview-head"
-        git checkout -b preview-merge preview-base
+        # Detached first: a reused workspace can still have one of these
+        # branches checked out, and git refuses to force-update a checked-out branch.
+        git checkout --quiet --detach
+        git fetch origin "+$BASE_REF:refs/heads/preview-base" "+refs/pull/$PR_NUMBER/head:refs/heads/preview-head"
+        git checkout -B preview-merge preview-base
 
         # The ref can have moved past the SHA in the event if the PR was
         # pushed to after this run was queued; predict from what was fetched.
@@ -302,6 +308,7 @@ runs:
           # before MERGE_HEAD existed) - harmless, we're abandoning this
           # branch either way.
           git merge --abort || true
+          git checkout --quiet preview-head
           echo "target=$HEAD_SHA" >> "$GITHUB_OUTPUT"
         fi
 
@@ -439,6 +446,18 @@ runs:
 
         would_release=false
         candidate=""
+        # A dry run that crashed (auth, network, npm, bad config) leaves no
+        # "Would open N" line, which would otherwise read as "no release".
+        if [ "$IS_RELEASE_PR" != true ]; then
+          for dry_run_file in dryrun-output.txt dryrun-base-output.txt; do
+            if ! grep -qE '^Would open [0-9]+' "$dry_run_file"; then
+              echo "::error title=release-please-forecast::The release-please dry run did not complete ($dry_run_file has no 'Would open N pull requests' line), so no prediction was made. Last lines of its output:"
+              tail -n 20 "$dry_run_file"
+              exit 1
+            fi
+          done
+        fi
+
         if [ "$IS_RELEASE_PR" = true ]; then
           # Merging release-please's own release PR publishes exactly the
           # version that PR writes into the manifest. Read it from the PR's
@@ -662,7 +681,7 @@ runs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
       run: |
-        comment_ids=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
+        comment_ids=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
           --jq '.[] | select(.body | contains("<!-- release-please-preview -->")) | .id')
         for id in $comment_ids; do
           if ! gh api -X DELETE "repos/$REPO/issues/comments/$id"; then
