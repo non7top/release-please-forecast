@@ -1,4 +1,5 @@
-name: 'Predict next version'
+name: 'release-please-forecast'
+author: 'non7top'
 description: >-
   Simulates the exact merge commit GitHub would create for this PR (subject
   "Merge pull request #N from owner/branch", body: the current PR title) and
@@ -11,6 +12,9 @@ description: >-
   instead of being dry-run, since dry-running that one mispredicts badly.
   Optionally also posts/updates the release-please-preview PR comment and
   toggles the release label as a side effect.
+branding:
+  icon: 'tag'
+  color: 'blue'
 
 inputs:
   github-token:
