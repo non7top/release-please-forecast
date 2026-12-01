@@ -296,6 +296,7 @@ Set `preflight: 'false'` to switch all of it off.
 | `post-comment`  | no       | `'true'`  | Whether to also post/update a preview PR comment and set/remove the release label as a side effect. |
 | `comment-on-no-release` | no | `'true'` | Whether to post/update the preview PR comment when no releasable changes are detected. Ignored when `post-comment` is `false`. |
 | `release-label` | no       | `'RELEASE'` | Name of the label to create (if missing) and add/remove/recolor on the PR when `post-comment` is `true`, to flag whether merging it would trigger a release and (via color) what kind of bump it would be. |
+| `pending-label` | no       | `'RELEASE PENDING'` | Name of the label to create (if missing) and add/remove on the PR when `post-comment` is `true` and a release is already pending on the base branch but this PR adds nothing to it. Used instead of `release-label` in that case. |
 | `preflight`     | no       | `'true'`  | Whether to check the calling workflow and repository for the setup this action depends on and report anything missing, as job annotations and at the top of the preview comment. Warnings only - never fails the run, and stays quiet when it can't tell. See [Preflight checks](#preflight-checks). |
 | `package-name`  | no       | `''`      | Key into `.release-please-manifest.json` this action reads the current version from and classifies the predicted bump against. Leave empty for the common single-package layout keyed by `"."`. See [Multi-package repositories](#multi-package-repositories). |
 
@@ -305,10 +306,12 @@ Set `preflight: 'false'` to switch all of it off.
 |-----------------|------------------------------------------------------------------------------|
 | `version`       | Predicted next version (e.g. `1.2.0`) if this PR were merged right now. Empty when there are no releasable changes, and also when a release would happen but the version couldn't be predicted with confidence - check `would-release` to tell the two apart. |
 | `would-release` | Whether merging this PR would trigger a release (`"true"`/`"false"`).       |
+| `pr-contributes` | Whether this PR itself adds releasable changes (`"true"`/`"false"`). `"false"` with `would-release` `"true"` means a release is already pending on the base branch and this PR would merely be part of it. |
 | `bump-type`     | Predicted bump type (`"major"`/`"minor"`/`"patch"`) if this PR were merged right now. Empty in exactly the cases `version` is empty. |
 
 Only plain `X.Y.Z` versions are recognized; a prerelease or otherwise differently shaped version
-comes back empty rather than guessed at.
+comes back empty rather than guessed at. If the release-please dry run itself fails (auth, network,
+npm), the action fails with the tail of its output instead of reporting that no release is planned.
 
 When `post-comment` is `true`, the release label is also recolored by `bump-type`: red (`D93F0B`) for
 major, yellow (`FBCA04`) for minor, green (`0E8A16`) for patch, and grey (`6E7781`) when a release
