@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.8.0](https://github.com/non7top/release-please-forecast/compare/v1.7.1...v1.8.0) (2026-12-01)
+
+
+### Features
+
+* add author and branding metadata to action.yml ([757c82d](https://github.com/non7top/release-please-forecast/commit/757c82d7b5233afd27a9cd4e170eef0a5ea1d8e6))
+* add comment-on-no-release option to control preview on empty releases ([a5d1c2c](https://github.com/non7top/release-please-forecast/commit/a5d1c2c0880935b31c1791c3c5ac345cd025bcb2))
+
+
+### Bug Fixes
+
+* fail when the release-please dry run does not complete and harden fetch, fork and paging ([da4f397](https://github.com/non7top/release-please-forecast/commit/da4f39769998fef46b86683f8b4e752aa30d8000))
+* fail when the release-please dry run does not complete and harden fetch, fork and paging ([90da054](https://github.com/non7top/release-please-forecast/commit/90da054cfd4b5fef7f316fbd62d6de1dba636790))
+* fetch PR head commit via refs/pull/&lt;pr&gt;/head instead of raw head SHA ([31f484e](https://github.com/non7top/release-please-forecast/commit/31f484e0d5e74e971a087af797e0247d405f44aa))
+* fetch PR head commit via refs/pull/&lt;pr&gt;/head instead of raw head SHA ([f21b4ee](https://github.com/non7top/release-please-forecast/commit/f21b4ee7f23baae8df9f1aa989f8767e3b89c530))
+* handle read-only token permissions gracefully on fork pull requests ([0550f1b](https://github.com/non7top/release-please-forecast/commit/0550f1bef228ec5f561765d98cdfb13c60948f40))
+* handle read-only token permissions gracefully on fork pull requests ([d9bad81](https://github.com/non7top/release-please-forecast/commit/d9bad819e6116f945d63d1928783ada04f33d93c))
+* only tolerate write failures on fork PRs and predict from the fetched head SHA ([2a109c0](https://github.com/non7top/release-please-forecast/commit/2a109c0feb3d627a7fd491098e7b8387039da0dc))
+* only tolerate write failures on fork PRs and predict from the fetched head SHA ([b1240ec](https://github.com/non7top/release-please-forecast/commit/b1240ec6deea66889abf1d0fac737d9b542216aa))
+* pin release-please CLI to major version 17 in npx dry run ([b910978](https://github.com/non7top/release-please-forecast/commit/b9109784dc6af6096f1e0b5d6168c09f47121697))
+
 ## [1.7.1](https://github.com/non7top/release-please-forecast/compare/v1.7.0...v1.7.1) (2026-10-08)
 
 
