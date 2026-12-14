@@ -76,6 +76,16 @@ inputs:
       this prediction should follow.
     required: false
     default: ''
+  merge-methods:
+    description: >-
+      Merge methods this repository's PRs are merged with, comma-separated
+      and in order of preference, from squash, merge and rebase (for example
+      "squash,merge"). Today it is only validated, and when set it stops the
+      preflight merge method check from trying to read the repository
+      settings, which needs a token with `contents: write`. The prediction
+      itself still simulates the merge commit method.
+    required: false
+    default: ''
 
 outputs:
   version:
@@ -122,6 +132,7 @@ runs:
         REPO: ${{ github.repository }}
         WORKFLOW_REF: ${{ github.workflow_ref }}
         PACKAGE_NAME: ${{ inputs.package-name }}
+        MERGE_METHODS: ${{ inputs.merge-methods }}
       run: |
         # Every warning goes two places: the job's annotations, and a file
         # the comment step reads back. An annotation is only ever seen by
@@ -156,11 +167,24 @@ runs:
         # the allow_* fields as null unless the token has `contents: write`,
         # which this action deliberately does not ask for, so empty means
         # "unreadable". Log line only: an annotation would show on every run.
-        allow_merge=$(gh api "repos/$REPO" --jq '.allow_merge_commit // empty' 2>/dev/null || true)
-        if [ "$allow_merge" = false ]; then
-          warn "This repository has merge commits disabled, so its PRs land as squashes or rebases and never produce the merge commit this action simulates. Predictions here will not match what actually lands - see the README's Requirements."
-        elif [ -z "$allow_merge" ]; then
-          echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so whether merge commits are allowed was not checked. The prediction assumes the merge commit method. See the README's Permissions."
+        # The `merge-methods` input is the way around that, and is trusted
+        # over the settings when set.
+        if [ -n "$MERGE_METHODS" ]; then
+          methods=$(printf '%s' "${MERGE_METHODS,,}" | tr -d '[:space:]')
+          IFS=, read -r -a method_list <<< "$methods"
+          for method in "${method_list[@]}"; do
+            case "$method" in
+              squash|merge|rebase) ;;
+              *) warn "The 'merge-methods' input has an unknown entry '$method'. Use squash, merge or rebase." ;;
+            esac
+          done
+        else
+          allow_merge=$(gh api "repos/$REPO" --jq '.allow_merge_commit // empty' 2>/dev/null || true)
+          if [ "$allow_merge" = false ]; then
+            warn "This repository has merge commits disabled, so its PRs land as squashes or rebases and never produce the merge commit this action simulates. Predictions here will not match what actually lands - see the README's Requirements."
+          elif [ -z "$allow_merge" ]; then
+            echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so whether merge commits are allowed was not checked. The prediction assumes the merge commit method. Set the 'merge-methods' input (for example 'merge') to say which methods this repository uses. See the README's Permissions."
+          fi
         fi
 
         # Without the `edited` activity type a retitled PR never re-runs,
