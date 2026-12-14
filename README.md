@@ -15,7 +15,8 @@ under-predict the real bump whenever the PR title has drifted from what those co
 
 This action closes that gap: it builds the *exact* merge commit GitHub would create for the PR,
 dry-runs release-please's CLI against that synthetic history, and reports what would happen - with
-no side effects on the real repository unless you opt into them.
+no side effects on the real repository unless you opt into them. Repositories that squash or rebase
+get the same treatment for those methods, see [Merge methods](#merge-methods).
 
 ### Why one change shows up twice
 
@@ -55,6 +56,44 @@ and the commit it was at, and the PR title as the run was handed it. All three m
 moves without anything re-running this action, since another PR merging is not an event on this one.
 The footer is what lets a reader tell a current prediction from one that describes a state the
 repository has since left.
+
+## Merge methods
+
+The merge commit above is one of three ways a PR can land, and which one is used is decided by the
+button pressed at merge time, after this action has run. So the only way to be right in every case is
+to say what each one would do:
+
+| method | what reaches the base branch | does the PR title matter |
+|---|---|---|
+| merge commit | the PR's commits plus a merge commit | yes, it is the merge commit's body (this action assumes the repository's default) |
+| squash and merge | one commit | with GitHub's default message, only for a PR with more than one commit; a one-commit PR keeps that commit's own message |
+| rebase and merge | each PR commit, copied onto the base | no |
+
+The `merge-methods` input says which to predict for, preferred first:
+
+```yaml
+      - uses: non7top/release-please-forecast@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          merge-methods: squash,merge
+```
+
+- The first entry is the default. It decides the outputs (`version`, `would-release`, `bump-type`,
+  `pr-contributes`, `merge-method`), the label, and the headline of the preview comment.
+- With more than one entry, the comment opens with a table of what each method would release, then
+  the default's full changelog, and the others folded below it.
+- With one entry, only that method is predicted and the comment reads as it always has.
+- With the input empty, the repository's own settings decide: the allowed methods, in the order
+  squash, merge, rebase, when the token can read them (that needs `contents: write`, see
+  [Permissions](#permissions)). When it cannot, only the merge commit is predicted, which is what
+  earlier versions always did, and the job log says why. Entries the repository does not allow are
+  dropped when the settings are readable.
+
+The squash commit is built from GitHub's default message: the commit's own message for a one-commit
+PR, and the PR title above a list of the commits otherwise, with the PR number after the title. When
+the settings are readable, the repository's own squash title and message settings are used instead.
+A rebase copies each PR commit onto the base without looking at the PR title, and its changelog links
+point back at the original commits, since the copies exist only inside the runner.
 
 ## release-please's own release PR
 
@@ -227,9 +266,9 @@ To only compute the prediction (e.g. to name build artifacts) without touching t
         if: steps.predict.outputs.version != ''
 ```
 
-Note: this action leaves the working tree checked out on its own synthetic `preview-merge` branch
-(or, if simulating the merge failed, on the PR's own unmerged head commit) so it can compute the
-prediction. If a later step in your job needs the PR's real head commit checked out again (e.g. to
+Note: this action leaves the working tree checked out on its own synthetic branch for the default
+merge method (`preview-merge`, `preview-squash` or `preview-rebase`; or, if simulating it failed, on
+the PR's own unmerged head commit) so it can compute the prediction. If a later step in your job needs the PR's real head commit checked out again (e.g. to
 build it), restore it explicitly, since this action already fetched it locally:
 
 ```yaml
@@ -245,9 +284,9 @@ This action only runs anything meaningful on `pull_request` events - it reads
   and `.release-please-manifest.json` at minimum) - this action only *previews* what release-please
   would do, it doesn't replace configuring it.
 - The checkout step before this action must use `fetch-depth: 0` (full history and tags).
-- The repository's pull requests must be merged via "Create a merge commit" for the prediction to
-  match reality; squash- or rebase-merge workflows don't produce the merge commit this action
-  simulates, so the prediction may not reflect what actually lands.
+- Say how your pull requests are merged, with [`merge-methods`](#merge-methods), when it is not the
+  merge commit. The prediction is only as good as that: it describes the methods it was told about
+  or could read, and a PR merged some other way lands different commits.
 - The calling workflow should declare a `concurrency` group keyed per PR, or two runs racing can
   leave the older one's prediction on the PR - see
   [Why the concurrency group matters](#why-the-concurrency-group-matters).
@@ -262,7 +301,7 @@ So the action checks its own preconditions first and reports anything missing:
 | check | warns when |
 |---|---|
 | full history | the checkout is shallow (`git rev-parse --is-shallow-repository`), so release-please may not see back to the last release |
-| merge method | the repository has merge commits disabled, meaning no PR here can produce the merge commit this action simulates. Reading the setting needs `contents: write`; without it, a line in the job log says so, unless the `merge-methods` input declares the methods instead, in which case the setting is not read and only an unknown entry in that list is warned about (see [Permissions](#permissions)) |
+| `merge-methods` entries | the input has an entry other than `squash`, `merge` or `rebase`, which would otherwise be dropped silently |
 | `edited` trigger | the running workflow file never mentions `edited`, so retitling a PR won't re-run it |
 | `concurrency` group | the running workflow file never mentions `concurrency`, so two runs racing can leave the older one's prediction on the PR |
 | release-please config | `release-please-config.json` or `.release-please-manifest.json` is absent from the checkout |
@@ -278,10 +317,6 @@ tell for certain**. A workflow file that isn't in the checkout, a reusable workf
 another repository: both pass silently rather than being guessed at. The asymmetry is deliberate. A
 warning that fires wrongly on a shared action teaches people to ignore all of its warnings, so missing
 a real misconfiguration is the cheaper mistake.
-
-The one exception is the merge method setting, which the default token cannot read. That is printed
-as a line in the job log (no annotation, nothing in the preview comment), because staying quiet there
-would hide that the check never ran.
 
 The `edited` check reads only the workflow that is currently running, which needs no YAML parsing:
 this action does nothing except on `pull_request` events, so that file necessarily has the trigger
@@ -302,7 +337,7 @@ Set `preflight: 'false'` to switch all of it off.
 | `release-label` | no       | `'RELEASE'` | Name of the label to create (if missing) and add/remove/recolor on the PR when `post-comment` is `true`, to flag whether merging it would trigger a release and (via color) what kind of bump it would be. |
 | `pending-label` | no       | `'RELEASE PENDING'` | Name of the label to create (if missing) and add/remove on the PR when `post-comment` is `true` and a release is already pending on the base branch but this PR adds nothing to it. Used instead of `release-label` in that case. |
 | `preflight`     | no       | `'true'`  | Whether to check the calling workflow and repository for the setup this action depends on and report anything missing, as job annotations and at the top of the preview comment. Warnings only - never fails the run, and stays quiet when it can't tell. See [Preflight checks](#preflight-checks). |
-| `merge-methods` | no       | `''`      | Merge methods this repository's PRs are merged with, comma-separated and in order of preference, from `squash`, `merge` and `rebase` (for example `squash,merge`). Today it is only validated, and when set it stops the preflight merge method check from trying to read repository settings (which needs `contents: write`). The prediction itself still simulates the merge commit method. |
+| `merge-methods` | no       | `''`      | Merge methods to predict for, comma-separated and in order of preference, from `squash`, `merge` and `rebase` (for example `squash,merge`). The first is the default and drives the outputs, the label and the comment headline. With several, the comment opens with what each would release. Empty means the repository's allowed methods when its settings are readable, otherwise only the merge commit. See [Merge methods](#merge-methods). |
 | `package-name`  | no       | `''`      | Key into `.release-please-manifest.json` this action reads the current version from and classifies the predicted bump against. Leave empty for the common single-package layout keyed by `"."`. See [Multi-package repositories](#multi-package-repositories). |
 
 ## Outputs
@@ -313,6 +348,7 @@ Set `preflight: 'false'` to switch all of it off.
 | `would-release` | Whether merging this PR would trigger a release (`"true"`/`"false"`).       |
 | `pr-contributes` | Whether this PR itself adds releasable changes (`"true"`/`"false"`). `"false"` with `would-release` `"true"` means a release is already pending on the base branch and this PR would merely be part of it. |
 | `bump-type`     | Predicted bump type (`"major"`/`"minor"`/`"patch"`) if this PR were merged right now. Empty in exactly the cases `version` is empty. |
+| `merge-method`  | The merge method the other outputs were predicted for (`"squash"`, `"merge"` or `"rebase"`): the first of `merge-methods`, or the first allowed method when that is empty. |
 
 Only plain `X.Y.Z` versions are recognized; a prerelease or otherwise differently shaped version
 comes back empty rather than guessed at. If the release-please dry run itself fails (auth, network,
@@ -336,11 +372,12 @@ permissions:
 
 GitHub only returns a repository's merge method settings (`allow_merge_commit` and the other
 `allow_*` fields) to a token with `contents: write`; with `contents: read` they come back as `null`.
-The action does not ask for `contents: write` for this, so the preflight merge method check cannot
-run under the permissions above and says so in the job log on every run. Say which methods your
-repository uses with the [`merge-methods`](#inputs) input instead (for example `merge-methods: merge`),
-which that check trusts over the settings. Granting `contents: write` also works, but is a lot of
-permission for one check.
+The action does not ask for `contents: write` for this, so under the permissions above it cannot see
+which methods the repository allows. With `merge-methods` empty it then predicts for the merge commit
+only, as earlier versions did, and says so in the job log on every run. Say which methods your
+repository uses with the [`merge-methods`](#merge-methods) input instead (for example
+`merge-methods: squash,merge`), which is used as given. Granting `contents: write` also works, and
+additionally drops entries the repository does not allow, but is a lot of permission for one lookup.
 
 On pull requests opened from forks in public repositories, GitHub provides a read-only `GITHUB_TOKEN`. The action still computes the prediction and sets step outputs, but logs a warning and skips commenting or labeling when the write is refused on a fork PR. The same failure on a PR from the same repository still fails the step.
 
