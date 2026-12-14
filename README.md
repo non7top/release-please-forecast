@@ -262,7 +262,7 @@ So the action checks its own preconditions first and reports anything missing:
 | check | warns when |
 |---|---|
 | full history | the checkout is shallow (`git rev-parse --is-shallow-repository`), so release-please may not see back to the last release |
-| merge method | the repository has merge commits disabled, meaning no PR here can produce the merge commit this action simulates |
+| merge method | the repository has merge commits disabled, meaning no PR here can produce the merge commit this action simulates. Reading the setting needs `contents: write`; without it, a line in the job log says so, unless the `merge-methods` input declares the methods instead, in which case the setting is not read and only an unknown entry in that list is warned about (see [Permissions](#permissions)) |
 | `edited` trigger | the running workflow file never mentions `edited`, so retitling a PR won't re-run it |
 | `concurrency` group | the running workflow file never mentions `concurrency`, so two runs racing can leave the older one's prediction on the PR |
 | release-please config | `release-please-config.json` or `.release-please-manifest.json` is absent from the checkout |
@@ -274,10 +274,14 @@ whereas these warnings all amount to "the version below may be wrong", which nee
 is about to click merge.
 
 These **only ever warn** - preflight never fails the run - and they **stay quiet whenever they can't
-tell for certain**. A field the token can't read, a workflow file that isn't in the checkout, a
-reusable workflow defined in another repository: all pass silently rather than being guessed at. The
-asymmetry is deliberate. A warning that fires wrongly on a shared action teaches people to ignore all
-of its warnings, so missing a real misconfiguration is the cheaper mistake.
+tell for certain**. A workflow file that isn't in the checkout, a reusable workflow defined in
+another repository: both pass silently rather than being guessed at. The asymmetry is deliberate. A
+warning that fires wrongly on a shared action teaches people to ignore all of its warnings, so missing
+a real misconfiguration is the cheaper mistake.
+
+The one exception is the merge method setting, which the default token cannot read. That is printed
+as a line in the job log (no annotation, nothing in the preview comment), because staying quiet there
+would hide that the check never ran.
 
 The `edited` check reads only the workflow that is currently running, which needs no YAML parsing:
 this action does nothing except on `pull_request` events, so that file necessarily has the trigger
@@ -298,6 +302,7 @@ Set `preflight: 'false'` to switch all of it off.
 | `release-label` | no       | `'RELEASE'` | Name of the label to create (if missing) and add/remove/recolor on the PR when `post-comment` is `true`, to flag whether merging it would trigger a release and (via color) what kind of bump it would be. |
 | `pending-label` | no       | `'RELEASE PENDING'` | Name of the label to create (if missing) and add/remove on the PR when `post-comment` is `true` and a release is already pending on the base branch but this PR adds nothing to it. Used instead of `release-label` in that case. |
 | `preflight`     | no       | `'true'`  | Whether to check the calling workflow and repository for the setup this action depends on and report anything missing, as job annotations and at the top of the preview comment. Warnings only - never fails the run, and stays quiet when it can't tell. See [Preflight checks](#preflight-checks). |
+| `merge-methods` | no       | `''`      | Merge methods this repository's PRs are merged with, comma-separated and in order of preference, from `squash`, `merge` and `rebase` (for example `squash,merge`). Today it is only validated, and when set it stops the preflight merge method check from trying to read repository settings (which needs `contents: write`). The prediction itself still simulates the merge commit method. |
 | `package-name`  | no       | `''`      | Key into `.release-please-manifest.json` this action reads the current version from and classifies the predicted bump against. Leave empty for the common single-package layout keyed by `"."`. See [Multi-package repositories](#multi-package-repositories). |
 
 ## Outputs
@@ -328,6 +333,14 @@ permissions:
   contents: read
   pull-requests: write # only needed when post-comment is true
 ```
+
+GitHub only returns a repository's merge method settings (`allow_merge_commit` and the other
+`allow_*` fields) to a token with `contents: write`; with `contents: read` they come back as `null`.
+The action does not ask for `contents: write` for this, so the preflight merge method check cannot
+run under the permissions above and says so in the job log on every run. Say which methods your
+repository uses with the [`merge-methods`](#inputs) input instead (for example `merge-methods: merge`),
+which that check trusts over the settings. Granting `contents: write` also works, but is a lot of
+permission for one check.
 
 On pull requests opened from forks in public repositories, GitHub provides a read-only `GITHUB_TOKEN`. The action still computes the prediction and sets step outputs, but logs a warning and skips commenting or labeling when the write is refused on a fork PR. The same failure on a PR from the same repository still fails the step.
 
