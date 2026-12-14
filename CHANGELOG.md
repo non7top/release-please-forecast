@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.9.0](https://github.com/non7top/release-please-forecast/compare/v1.8.0...v1.9.0) (2026-12-14)
+
+
+### Features
+
+* **preflight:** add a merge-methods input and log when merge settings are unreadable ([0fc1165](https://github.com/non7top/release-please-forecast/commit/0fc1165850be51356311ef516f3fe3ac8ad6bd2b))
+* **preflight:** add a merge-methods input to declare the merge methods in use ([c192729](https://github.com/non7top/release-please-forecast/commit/c19272995d7ebc328fe2bcb1e50c1ec0cb3efa41))
+
+
+### Bug Fixes
+
+* **preflight:** say in the log when the merge method settings cannot be read ([d7526ea](https://github.com/non7top/release-please-forecast/commit/d7526ea3f645d343500f9315275fd9eacb7071a9))
+
 ## [1.8.0](https://github.com/non7top/release-please-forecast/compare/v1.7.1...v1.8.0) (2026-12-01)
 
 
