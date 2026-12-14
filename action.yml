@@ -152,12 +152,15 @@ runs:
 
         # The premise of this action is the merge commit GitHub creates,
         # with the PR title in its body. With merge commits disabled,
-        # nothing it reports describes what will actually land. The allow_*
-        # fields aren't visible to every token, so stderr is dropped and an
-        # empty answer is treated as "can't tell" rather than "disabled".
+        # nothing it reports describes what will actually land. GitHub returns
+        # the allow_* fields as null unless the token has `contents: write`,
+        # which this action deliberately does not ask for, so empty means
+        # "unreadable". Log line only: an annotation would show on every run.
         allow_merge=$(gh api "repos/$REPO" --jq '.allow_merge_commit // empty' 2>/dev/null || true)
         if [ "$allow_merge" = false ]; then
           warn "This repository has merge commits disabled, so its PRs land as squashes or rebases and never produce the merge commit this action simulates. Predictions here will not match what actually lands - see the README's Requirements."
+        elif [ -z "$allow_merge" ]; then
+          echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so whether merge commits are allowed was not checked. The prediction assumes the merge commit method. See the README's Permissions."
         fi
 
         # Without the `edited` activity type a retitled PR never re-runs,
