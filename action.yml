@@ -1,14 +1,6 @@
 name: 'release-please-forecast'
 author: 'non7top'
-description: >-
-  Predicts the next release-please version a pull request would trigger
-  before it is merged. Builds the commits GitHub would land for each merge
-  method (a merge commit carrying the PR title, a squash, or a rebase) and
-  dry-runs release-please against them, since a dry run of just the PR
-  branch's own commits can miss a PR title that has drifted from them.
-  release-please's own release PR is answered from its manifest bump
-  instead of being dry-run. Optionally also posts and updates a preview
-  comment on the PR and sets a release label.
+description: 'Predicts the next release-please version a PR would trigger, per merge method, before it is merged.'
 branding:
   icon: 'tag'
   color: 'blue'
