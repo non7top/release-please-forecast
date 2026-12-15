@@ -3,19 +3,19 @@ name: release-please-preview
 # This action previewing its own release PRs is the strongest test it has.
 # The bug in #2 only ever appeared on release-please's own release PR, which
 # is a shape no unit test reproduces and which this repo now generates for
-# itself — so a regression there shows up as a visibly wrong preview comment
+# itself - so a regression there shows up as a visibly wrong preview comment
 # on the very PR that caused it.
 on:
   pull_request:
     # `edited` isn't a GitHub default. The prediction reads the PR title, so
     # retitling a PR changes the answer, and without this that retitle
-    # triggers nothing — see the README section on activity types.
+    # triggers nothing - see the README section on activity types.
     types: [opened, synchronize, reopened, edited]
     branches: [master]
 
 # A force-push and a retitle landing together deliver `synchronize` and
 # `edited` about a second apart, starting two runs against the same head
-# SHA but different PR titles — and so different predictions. Both then
+# SHA but different PR titles - and so different predictions. Both then
 # delete and repost this PR's comment and set its label, with no ordering
 # between them, so the run that happens to finish last wins whether or not
 # it held the newer title. Cancelling the older run is the only fix that
@@ -51,3 +51,6 @@ jobs:
       - uses: ./
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          # This repository allows all three, and the default token cannot
+          # read that setting, so it is stated here.
+          merge-methods: merge,squash,rebase

@@ -1,17 +1,14 @@
 name: 'release-please-forecast'
 author: 'non7top'
 description: >-
-  Simulates the exact merge commit GitHub would create for this PR (subject
-  "Merge pull request #N from owner/branch", body: the current PR title) and
-  dry-runs release-please against it. This repo only merges via "Create a
-  merge commit," and GitHub bakes the PR title into that commit's body,
-  which release-please reads as its own conventional commit - so a plain
-  dry-run against just the PR branch's own commits can under-predict the
-  real bump if the PR title has drifted from what those commits actually
-  say. release-please's own release PR is answered from its manifest bump
-  instead of being dry-run, since dry-running that one mispredicts badly.
-  Optionally also posts/updates the release-please-preview PR comment and
-  toggles the release label as a side effect.
+  Predicts the next release-please version a pull request would trigger
+  before it is merged. Builds the commits GitHub would land for each merge
+  method (a merge commit carrying the PR title, a squash, or a rebase) and
+  dry-runs release-please against them, since a dry run of just the PR
+  branch's own commits can miss a PR title that has drifted from them.
+  release-please's own release PR is answered from its manifest bump
+  instead of being dry-run. Optionally also posts and updates a preview
+  comment on the PR and sets a release label.
 branding:
   icon: 'tag'
   color: 'blue'
@@ -80,10 +77,13 @@ inputs:
     description: >-
       Merge methods this repository's PRs are merged with, comma-separated
       and in order of preference, from squash, merge and rebase (for example
-      "squash,merge"). Today it is only validated, and when set it stops the
-      preflight merge method check from trying to read the repository
-      settings, which needs a token with `contents: write`. The prediction
-      itself still simulates the merge commit method.
+      "squash,merge"). The first is the default: it decides the outputs, the
+      label and the headline of the preview comment. With more than one, the
+      comment opens with what each would release. Entries the repository
+      does not allow are dropped when its settings can be read, which needs
+      a token with `contents: write`. When empty, the allowed methods from
+      those settings are used if readable, in the order squash, merge,
+      rebase; if not, only the merge commit is predicted.
     required: false
     default: ''
 
@@ -109,6 +109,12 @@ outputs:
       Predicted bump type ("major"/"minor"/"patch") if this PR were merged
       right now. Empty in exactly the cases version is empty.
     value: ${{ steps.extract.outputs.bump_type }}
+  merge-method:
+    description: >-
+      The merge method the other outputs were predicted for: "squash",
+      "merge" or "rebase". The first entry of merge-methods, or the first
+      allowed method when that is empty.
+    value: ${{ steps.methods.outputs.default }}
 
 runs:
   using: composite
@@ -161,14 +167,9 @@ runs:
           warn "This checkout is shallow, so release-please may not see back to the last release and the prediction can be wrong with nothing to indicate it. Set 'fetch-depth: 0' on the checkout step that runs before this action."
         fi
 
-        # The premise of this action is the merge commit GitHub creates,
-        # with the PR title in its body. With merge commits disabled,
-        # nothing it reports describes what will actually land. GitHub returns
-        # the allow_* fields as null unless the token has `contents: write`,
-        # which this action deliberately does not ask for, so empty means
-        # "unreadable". Log line only: an annotation would show on every run.
-        # The `merge-methods` input is the way around that, and is trusted
-        # over the settings when set.
+        # A typo in `merge-methods` would otherwise be dropped silently by
+        # the step that resolves it, and the prediction would quietly cover
+        # fewer methods than the caller asked for.
         if [ -n "$MERGE_METHODS" ]; then
           methods=$(printf '%s' "${MERGE_METHODS,,}" | tr -d '[:space:]')
           IFS=, read -r -a method_list <<< "$methods"
@@ -178,13 +179,6 @@ runs:
               *) warn "The 'merge-methods' input has an unknown entry '$method'. Use squash, merge or rebase." ;;
             esac
           done
-        else
-          allow_merge=$(gh api "repos/$REPO" --jq '.allow_merge_commit // empty' 2>/dev/null || true)
-          if [ "$allow_merge" = false ]; then
-            warn "This repository has merge commits disabled, so its PRs land as squashes or rebases and never produce the merge commit this action simulates. Predictions here will not match what actually lands - see the README's Requirements."
-          elif [ -z "$allow_merge" ]; then
-            echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so whether merge commits are allowed was not checked. The prediction assumes the merge commit method. Set the 'merge-methods' input (for example 'merge') to say which methods this repository uses. See the README's Permissions."
-          fi
         fi
 
         # Without the `edited` activity type a retitled PR never re-runs,
@@ -282,21 +276,106 @@ runs:
         fi
         echo "is_release_pr=$is_release_pr" >> "$GITHUB_OUTPUT"
 
-    - name: Build the merge commit GitHub would create
+    # Which ways of merging a PR to predict for. How a PR lands depends on
+    # the button pressed at merge time, after this runs, so there is no one
+    # right answer unless the repository only allows one method. The
+    # `merge-methods` input says which to cover, first being the default;
+    # without it, the repository's own settings are used when the token can
+    # read them. GitHub returns the allow_* fields as null unless the token
+    # has `contents: write`, which this action deliberately does not ask
+    # for, and that case keeps the merge commit this action has always
+    # simulated rather than changing what existing callers see.
+    - name: Resolve merge methods
+      id: methods
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        MERGE_METHODS: ${{ inputs.merge-methods }}
+      run: |
+        requested=$(printf '%s' "${MERGE_METHODS,,}" | tr -d '[:space:]')
+        declared=()
+        if [ -n "$requested" ]; then
+          IFS=, read -r -a entries <<< "$requested"
+          for entry in "${entries[@]}"; do
+            case "$entry" in
+              squash|merge|rebase)
+                case " ${declared[*]} " in
+                  *" $entry "*) ;;
+                  *) declared+=("$entry") ;;
+                esac ;;
+              *) echo "release-please-forecast: ignoring unknown merge-methods entry '$entry'." ;;
+            esac
+          done
+        fi
+
+        settings=$(gh api "repos/$REPO" --jq '[.allow_squash_merge, .allow_merge_commit, .allow_rebase_merge, .squash_merge_commit_title, .squash_merge_commit_message] | map(if . == null then "null" else tostring end) | join(",")' 2>/dev/null || true)
+        IFS=, read -r allow_squash allow_merge allow_rebase squash_title squash_message <<< "$settings"
+        readable=false
+        case "$allow_squash" in
+          true|false) readable=true ;;
+        esac
+
+        allowed=()
+        [ "$allow_squash" = true ] && allowed+=(squash)
+        [ "$allow_merge" = true ] && allowed+=(merge)
+        [ "$allow_rebase" = true ] && allowed+=(rebase)
+
+        methods=()
+        if [ "$readable" = true ]; then
+          for method in "${declared[@]}"; do
+            case " ${allowed[*]} " in
+              *" $method "*) methods+=("$method") ;;
+              *) echo "release-please-forecast: dropping '$method' from merge-methods, this repository does not allow it." ;;
+            esac
+          done
+          if [ "${#declared[@]}" -gt 0 ] && [ "${#methods[@]}" -eq 0 ]; then
+            echo "release-please-forecast: none of the merge-methods entries is allowed in this repository, using the allowed methods instead."
+          fi
+          [ "${#methods[@]}" -gt 0 ] || methods=("${allowed[@]}")
+        elif [ "${#declared[@]}" -gt 0 ]; then
+          methods=("${declared[@]}")
+        else
+          methods=(merge)
+          echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so the prediction assumes the merge commit method. Set the 'merge-methods' input (for example 'squash,merge') to say which methods this repository uses. See the README's Permissions."
+        fi
+        [ "${#methods[@]}" -gt 0 ] || methods=(merge)
+
+        if [ "$readable" != true ]; then
+          squash_title=""
+          squash_message=""
+        fi
+        [ "$squash_title" = null ] && squash_title=""
+        [ "$squash_message" = null ] && squash_message=""
+
+        list=$(IFS=,; echo "${methods[*]}")
+        echo "release-please-forecast: predicting for merge method(s) $list, default ${methods[0]}."
+        {
+          echo "list=$list"
+          echo "default=${methods[0]}"
+          echo "squash_title=$squash_title"
+          echo "squash_message=$squash_message"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Build the commits GitHub would create
       id: build_merge
       shell: bash
       env:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_TITLE: ${{ github.event.pull_request.title }}
+        PR_BODY: ${{ github.event.pull_request.body }}
         HEAD_LABEL: ${{ github.event.pull_request.head.repo.owner.login }}/${{ github.head_ref }}
         BASE_REF: ${{ github.event.pull_request.base.ref }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        METHODS: ${{ steps.methods.outputs.list }}
+        DEFAULT_METHOD: ${{ steps.methods.outputs.default }}
+        SQUASH_TITLE: ${{ steps.methods.outputs.squash_title }}
+        SQUASH_MESSAGE: ${{ steps.methods.outputs.squash_message }}
       run: |
         # Detached first: a reused workspace can still have one of these
         # branches checked out, and git refuses to force-update a checked-out branch.
         git checkout --quiet --detach
         git fetch origin "+$BASE_REF:refs/heads/preview-base" "+refs/pull/$PR_NUMBER/head:refs/heads/preview-head"
-        git checkout -B preview-merge preview-base
 
         # The ref can have moved past the SHA in the event if the PR was
         # pushed to after this run was queued; predict from what was fetched.
@@ -315,29 +394,122 @@ runs:
         # stale one.
         echo "base_sha=$(git rev-parse preview-base)" >> "$GITHUB_OUTPUT"
 
-        MERGE_MESSAGE=$(printf 'Merge pull request #%s from %s\n\n%s' "$PR_NUMBER" "$HEAD_LABEL" "$PR_TITLE")
-        if git -c user.name="predict-next-version" -c user.email="actions@github.com" \
-            merge --no-ff preview-head -m "$MERGE_MESSAGE"; then
-          echo "target=preview-merge" >> "$GITHUB_OUTPUT"
-          # This commit exists only inside this runner, so release-please
-          # will cite a SHA that no GitHub URL resolves to. Recorded here
-          # so the changelog entry it produces can be labelled as the
-          # merge commit rather than left looking like a second copy of
-          # the branch commit. Only set on this path: the conflict
-          # fallback below previews the branch head, where no merge commit
-          # was made at all.
-          echo "merge_sha=$(git rev-parse preview-merge)" >> "$GITHUB_OUTPUT"
-        else
-          # Base moved in a way that conflicts with the PR since it was
-          # opened - fall back to previewing the branch's own commits
-          # rather than failing the whole action over it. --abort itself
-          # can fail here (e.g. "nothing to abort" for a conflict caught
-          # before MERGE_HEAD existed) - harmless, we're abandoning this
-          # branch either way.
-          git merge --abort || true
-          git checkout --quiet preview-head
-          echo "target=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-        fi
+        # One line per method: what the dry run should target. Kept outside
+        # the workspace, like the preflight warnings, so an untracked file
+        # here can never abort one of the checkouts below.
+        TARGETS_FILE="$RUNNER_TEMP/release-please-forecast-targets.tsv"
+        : > "$TARGETS_FILE"
+        rm -f "$RUNNER_TEMP"/release-please-forecast-synthetic-*.tsv
+
+        # The commits built below exist only inside this runner, so
+        # release-please will cite SHAs that no GitHub URL resolves to. Each
+        # method records its own, so the changelog entry can be relabelled
+        # (or pointed back at the real branch commit) instead of linking to
+        # nothing. Columns: synthetic sha, original sha or empty, label or
+        # empty. Only written when the commit was really built: a conflict
+        # falls back to previewing the branch head, where nothing is
+        # synthetic.
+        synthetic_file() { echo "$RUNNER_TEMP/release-please-forecast-synthetic-$1.tsv"; }
+        git_as_bot() { git -c user.name="predict-next-version" -c user.email="actions@github.com" "$@"; }
+
+        # A conflict means the base moved since the PR was opened. Fall back
+        # to previewing the branch's own commits rather than failing the
+        # whole action over it.
+        fall_back_to_head() {
+          printf '%s\t%s\n' "$1" "$HEAD_SHA" >> "$TARGETS_FILE"
+        }
+
+        build_merge() {
+          git checkout -B preview-merge preview-base
+          MERGE_MESSAGE=$(printf 'Merge pull request #%s from %s\n\n%s' "$PR_NUMBER" "$HEAD_LABEL" "$PR_TITLE")
+          if git_as_bot merge --no-ff preview-head -m "$MERGE_MESSAGE"; then
+            printf '%s\t%s\n' merge preview-merge >> "$TARGETS_FILE"
+            printf '%s\t\t%s\n' "$(git rev-parse preview-merge)" "the merge commit GitHub would create for this PR" > "$(synthetic_file merge)"
+          else
+            # --abort itself can fail here (e.g. "nothing to abort" for a
+            # conflict caught before MERGE_HEAD existed) - harmless, this
+            # branch is abandoned either way.
+            git merge --abort || true
+            git checkout --quiet preview-head
+            fall_back_to_head merge
+          fi
+        }
+
+        # GitHub's default squash message: the commit's own message for a
+        # one-commit PR, the PR title over a list of the commits otherwise,
+        # always with the PR number after the title. A readable repository
+        # setting overrides each half.
+        build_squash() {
+          git checkout -B preview-squash preview-base
+          if ! git merge --squash --quiet preview-head; then
+            git reset --quiet --hard preview-base
+            git checkout --quiet preview-head
+            fall_back_to_head squash
+            return
+          fi
+
+          mapfile -t pr_commits < <(git rev-list --reverse --no-merges preview-base..preview-head)
+          if [ "${#pr_commits[@]}" -eq 1 ] && [ "${SQUASH_TITLE:-COMMIT_OR_PR_TITLE}" = COMMIT_OR_PR_TITLE ]; then
+            title=$(git log -1 --format=%s "${pr_commits[0]}")
+          else
+            title=$PR_TITLE
+          fi
+
+          body=""
+          case "${SQUASH_MESSAGE:-COMMIT_MESSAGES}" in
+            PR_BODY) body=$PR_BODY ;;
+            BLANK) ;;
+            *)
+              if [ "${#pr_commits[@]}" -eq 1 ]; then
+                body=$(git log -1 --format=%b "${pr_commits[0]}")
+              else
+                for commit in "${pr_commits[@]}"; do
+                  body+="* $(git log -1 --format=%s "$commit")"$'\n\n'
+                  commit_body=$(git log -1 --format=%b "$commit")
+                  [ -z "$commit_body" ] || body+="$commit_body"$'\n\n'
+                done
+              fi ;;
+          esac
+
+          squash_message_file="$RUNNER_TEMP/release-please-forecast-squash-message.txt"
+          printf '%s (#%s)\n\n%s\n' "$title" "$PR_NUMBER" "$body" > "$squash_message_file"
+          git_as_bot commit --quiet --allow-empty -F "$squash_message_file"
+          printf '%s\t%s\n' squash preview-squash >> "$TARGETS_FILE"
+          printf '%s\t\t%s\n' "$(git rev-parse preview-squash)" "the squash commit GitHub would create for this PR" > "$(synthetic_file squash)"
+        }
+
+        # GitHub replays each PR commit onto the base with a new SHA and
+        # never looks at the PR title, so the title cannot influence this one.
+        build_rebase() {
+          merge_base=$(git merge-base preview-base preview-head || true)
+          git checkout -B preview-rebase preview-head
+          if [ -n "$merge_base" ] && git_as_bot rebase --quiet --onto preview-base "$merge_base" preview-rebase; then
+            printf '%s\t%s\n' rebase preview-rebase >> "$TARGETS_FILE"
+            mapfile -t rebased_commits < <(git rev-list --reverse preview-base..preview-rebase)
+            mapfile -t original_commits < <(git rev-list --reverse --no-merges "$merge_base"..preview-head)
+            # Pairs are only trustworthy one to one; a commit dropped as
+            # already applied would shift every pairing after it.
+            if [ "${#rebased_commits[@]}" -eq "${#original_commits[@]}" ]; then
+              : > "$(synthetic_file rebase)"
+              for i in "${!rebased_commits[@]}"; do
+                printf '%s\t%s\t\n' "${rebased_commits[$i]}" "${original_commits[$i]}" >> "$(synthetic_file rebase)"
+              done
+            fi
+          else
+            git rebase --abort 2>/dev/null || true
+            git checkout --quiet preview-head
+            fall_back_to_head rebase
+          fi
+        }
+
+        for method in ${METHODS//,/ }; do
+          "build_$method"
+        done
+
+        # Left on the default method's result, which is what the README
+        # says a later step finds checked out.
+        default_target=$(awk -F'\t' -v m="$DEFAULT_METHOD" '$1 == m { print $2 }' "$TARGETS_FILE")
+        git checkout --quiet "$default_target"
 
     # The release-please-action's skip-github-pull-request/skip-github-release
     # inputs don't give a true dry run - every output (prs_created, pr,
@@ -355,15 +527,19 @@ runs:
       env:
         TOKEN_INPUT: ${{ inputs.github-token }}
         REPO: ${{ github.repository }}
-        TARGET_BRANCH: ${{ steps.build_merge.outputs.target }}
       run: |
-        npx --yes release-please@^17 release-pr \
-          --token="$TOKEN_INPUT" \
-          --repo-url="$REPO" \
-          --target-branch="$TARGET_BRANCH" \
-          --local \
-          --local-path="$(pwd)" \
-          --dry-run > dryrun-output.txt 2>&1 || true
+        # One dry run per merge method, each against the commits that method
+        # would land. `< /dev/null` because npx would otherwise read the
+        # rest of the targets file from this loop's stdin.
+        while IFS=$'\t' read -r method target; do
+          npx --yes release-please@^17 release-pr \
+            --token="$TOKEN_INPUT" \
+            --repo-url="$REPO" \
+            --target-branch="$target" \
+            --local \
+            --local-path="$(pwd)" \
+            --dry-run > "dryrun-output-$method.txt" 2>&1 < /dev/null || true
+        done < "$RUNNER_TEMP/release-please-forecast-targets.tsv"
 
     # The same dry run against the base branch alone, so the comment can
     # tell a PR that causes a release from one that merely lands in a
@@ -390,7 +566,10 @@ runs:
         IS_RELEASE_PR: ${{ steps.detect.outputs.is_release_pr }}
         HEAD_REF: ${{ github.head_ref }}
         BASE_REF: ${{ github.event.pull_request.base.ref }}
-        MERGE_SHA: ${{ steps.build_merge.outputs.merge_sha }}
+        METHODS: ${{ steps.methods.outputs.list }}
+        DEFAULT_METHOD: ${{ steps.methods.outputs.default }}
+        REPO: ${{ github.repository }}
+        SERVER_URL: ${{ github.server_url }}
         PACKAGE_NAME: ${{ inputs.package-name }}
       run: |
         # Echo the bump type between two versions, and nothing at all
@@ -471,6 +650,22 @@ runs:
           current_version=$(manifest_version preview-head)
         fi
 
+        # Everything below runs once per merge method, each against the
+        # commits that method would land, and leaves a comment fragment and
+        # a one-line summary per method. Only the default method's result
+        # becomes the step outputs. The release PR is the exception: it is
+        # never dry-run, so the method makes no difference to it.
+        if [ "$IS_RELEASE_PR" = true ]; then
+          method_list=$DEFAULT_METHOD
+        else
+          method_list=${METHODS//,/ }
+        fi
+        for method in $method_list; do
+        rm -f trimmed-output.txt
+        if [ "$IS_RELEASE_PR" != true ]; then
+          cp "dryrun-output-$method.txt" dryrun-output.txt
+        fi
+
         would_release=false
         candidate=""
         # A dry run that crashed (auth, network, npm, bad config) leaves no
@@ -478,7 +673,7 @@ runs:
         if [ "$IS_RELEASE_PR" != true ]; then
           for dry_run_file in dryrun-output.txt dryrun-base-output.txt; do
             if ! grep -qE '^Would open [0-9]+' "$dry_run_file"; then
-              echo "::error title=release-please-forecast::The release-please dry run did not complete ($dry_run_file has no 'Would open N pull requests' line), so no prediction was made. Last lines of its output:"
+              echo "::error title=release-please-forecast::The release-please dry run did not complete (for merge method '$method', $dry_run_file has no 'Would open N pull requests' line), so no prediction was made. Last lines of its output:"
               tail -n 20 "$dry_run_file"
               exit 1
             fi
@@ -543,10 +738,12 @@ runs:
             pr_contributes=false
           fi
         fi
-        echo "pr_contributes=$pr_contributes" >> "$GITHUB_OUTPUT"
-        echo "would_release=$would_release" >> "$GITHUB_OUTPUT"
-        echo "version=$version" >> "$GITHUB_OUTPUT"
-        echo "bump_type=$bump_type" >> "$GITHUB_OUTPUT"
+        if [ "$method" = "$DEFAULT_METHOD" ]; then
+          echo "pr_contributes=$pr_contributes" >> "$GITHUB_OUTPUT"
+          echo "would_release=$would_release" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "bump_type=$bump_type" >> "$GITHUB_OUTPUT"
+        fi
 
         # The `body:` field is the exact markdown release-please would put
         # in the real release PR/GitHub release - already valid Markdown
@@ -572,10 +769,35 @@ runs:
         # a name, which is also the thing that makes the second entry
         # legible instead of looking like a bug.
         if [ -f dryrun-output.txt ]; then
-          awk -v merge_sha="$MERGE_SHA" '
-            function name_merge_commit(line) {
-              if (merge_sha != "" && index(line, merge_sha) > 0) {
-                sub(/\(\[[0-9a-f]+\]\([^)]*\)\)$/, "(the merge commit GitHub would create for this PR)", line)
+          synthetic_map="$RUNNER_TEMP/release-please-forecast-synthetic-$method.tsv"
+          [ -f "$synthetic_map" ] || : > "$synthetic_map"
+          awk -v synthetic_map="$synthetic_map" -v commit_url="$SERVER_URL/$REPO/commit" '
+            BEGIN {
+              while ((getline mapline < synthetic_map) > 0) {
+                split(mapline, parts, "\t")
+                if (parts[1] != "") {
+                  count++
+                  synth[count] = parts[1]
+                  orig[count] = parts[2]
+                  label[count] = parts[3]
+                }
+              }
+            }
+            # Commits built in this runner have SHAs no URL resolves. A
+            # rebased commit is pointed back at the real branch commit it
+            # was copied from; the merge and squash commits have no
+            # original, so they are named instead.
+            function name_merge_commit(line,    i, citation) {
+              for (i = 1; i <= count; i++) {
+                if (index(line, synth[i]) > 0) {
+                  if (orig[i] != "") {
+                    citation = "([" substr(orig[i], 1, 7) "](" commit_url "/" orig[i] "))"
+                  } else {
+                    citation = "(" label[i] ")"
+                  }
+                  sub(/\(\[[0-9a-f]+\]\([^)]*\)\)$/, citation, line)
+                  break
+                }
               }
               return line
             }
@@ -697,7 +919,59 @@ runs:
           else
             echo "No release planned from this PR."
           fi
-        } > comment-detail.md
+        } > "comment-detail-$method.md"
+
+        if [ -n "$unreliable_reason" ]; then
+          echo "a release, but the version can't be trusted" > "summary-$method.txt"
+        elif [ "$would_release" != true ]; then
+          echo "release nothing" > "summary-$method.txt"
+        elif [ "$pr_contributes" = false ]; then
+          echo "add nothing to the release already pending (v$version)" > "summary-$method.txt"
+        else
+          echo "release **v$version** ($bump_type bump)" > "summary-$method.txt"
+        fi
+        done
+
+        # With one method the comment reads exactly as it always has. With
+        # several, the summary comes first because which button gets pressed
+        # at merge time decides which row is true, and the default method's
+        # full detail follows it, the others folded below.
+        method_name() {
+          case "$1" in
+            squash) echo "squash and merge" ;;
+            rebase) echo "rebase and merge" ;;
+            *) echo "merge commit" ;;
+          esac
+        }
+        method_count=$(wc -w <<< "$method_list")
+        if [ "$method_count" -le 1 ]; then
+          cp "comment-detail-$DEFAULT_METHOD.md" comment-detail.md
+        else
+          {
+            echo "How this lands depends on the merge method used, and this repository allows more than one:"
+            echo
+            echo "| merge method | merging this PR would |"
+            echo "|---|---|"
+            for method in $method_list; do
+              marker=""
+              [ "$method" != "$DEFAULT_METHOD" ] || marker=" (default)"
+              echo "| $(method_name "$method")$marker | $(cat "summary-$method.txt") |"
+            done
+            echo
+            echo "Shown in full below is the default, **$(method_name "$DEFAULT_METHOD")**."
+            echo
+            cat "comment-detail-$DEFAULT_METHOD.md"
+            for method in $method_list; do
+              [ "$method" != "$DEFAULT_METHOD" ] || continue
+              echo
+              echo "<details><summary>If merged with $(method_name "$method")</summary>"
+              echo
+              cat "comment-detail-$method.md"
+              echo
+              echo "</details>"
+            done
+          } > comment-detail.md
+        fi
 
     - name: Remove previous preview comment
       if: inputs.post-comment == 'true'
