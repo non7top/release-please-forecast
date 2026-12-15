@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.0](https://github.com/non7top/release-please-forecast/compare/v1.9.0...v1.10.0) (2026-12-15)
+
+
+### Features
+
+* predict for each merge method the repository can use ([8146f40](https://github.com/non7top/release-please-forecast/commit/8146f40c02770ba018e0bfdb5c0d6a9e3605b49d))
+* predict for each merge method the repository can use ([02e9fc1](https://github.com/non7top/release-please-forecast/commit/02e9fc137d2e1351624f7a1d01534b12a7f0df22))
+
 ## [1.9.0](https://github.com/non7top/release-please-forecast/compare/v1.8.0...v1.9.0) (2026-12-14)
 
 
