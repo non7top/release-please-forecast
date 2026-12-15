@@ -211,10 +211,10 @@ runs:
         workflow_path="${workflow_path#"$REPO/"}"
         if [ -n "$workflow_path" ] && [ -f "$workflow_path" ]; then
           if ! grep -q 'concurrency' "$workflow_path"; then
-            warn "'$workflow_path' declares no 'concurrency' group, so two events arriving together (a force-push and a retitle, say) start two runs that both write this PR's comment and label, and whichever finishes last wins - even when it is the one holding the older PR title. Add 'concurrency: { group: <workflow>-<pr>, cancel-in-progress: true }'. See the README."
+            warn "'$workflow_path' declares no 'concurrency' group, so two events arriving together (a force-push and a retitle, say) start two runs that both write this PR's comment and label, and whichever finishes last wins - even when it is the one holding the older PR title. Add 'concurrency: { group: <workflow>-<pr>, cancel-in-progress: true }'. See docs/usage.md."
           fi
           if ! grep -q 'edited' "$workflow_path"; then
-            warn "'$workflow_path' doesn't list the 'edited' pull_request activity type, which GitHub doesn't enable by default. This action reads the PR title into its prediction, so retitling a PR changes the answer - and without 'edited' that retitle triggers no run, leaving the preview comment, the release label and the 'version' output all asserting the previous prediction. See the README."
+            warn "'$workflow_path' doesn't list the 'edited' pull_request activity type, which GitHub doesn't enable by default. This action reads the PR title into its prediction, so retitling a PR changes the answer - and without 'edited' that retitle triggers no run, leaving the preview comment, the release label and the 'version' output all asserting the previous prediction. See docs/usage.md."
           fi
         fi
 
@@ -234,7 +234,7 @@ runs:
           # it only sees the manifest, not the plugin config that groups
           # packages - so it warns unconditionally rather than trying to
           # infer linkage from release-please-config.json's shape.
-          warn "'.release-please-manifest.json' has no '.' key, so this action is guessing the repo's version from the manifest's first key. That's only correct if every package in the manifest is kept at the same version by a linked-versions group with merge: true - set the 'package-name' input to the package this prediction should follow otherwise. See the README."
+          warn "'.release-please-manifest.json' has no '.' key, so this action is guessing the repo's version from the manifest's first key. That's only correct if every package in the manifest is kept at the same version by a linked-versions group with merge: true - set the 'package-name' input to the package this prediction should follow otherwise. See docs/multi-package.md."
         fi
 
     # release-please's own release PR is the one PR this action must *not*
@@ -337,7 +337,7 @@ runs:
           methods=("${declared[@]}")
         else
           methods=(merge)
-          echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so the prediction assumes the merge commit method. Set the 'merge-methods' input (for example 'squash,merge') to say which methods this repository uses. See the README's Permissions."
+          echo "release-please-forecast: could not read this repository's merge method settings (GitHub returns them only to a token with 'contents: write'), so the prediction assumes the merge commit method. Set the 'merge-methods' input (for example 'squash,merge') to say which methods this repository uses. See docs/reference.md."
         fi
         [ "${#methods[@]}" -gt 0 ] || methods=(merge)
 
@@ -506,7 +506,7 @@ runs:
           "build_$method"
         done
 
-        # Left on the default method's result, which is what the README
+        # Left on the default method's result, which is what docs/usage.md
         # says a later step finds checked out.
         default_target=$(awk -F'\t' -v m="$DEFAULT_METHOD" '$1 == m { print $2 }' "$TARGETS_FILE")
         git checkout --quiet "$default_target"

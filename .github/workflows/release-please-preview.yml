@@ -9,7 +9,7 @@ on:
   pull_request:
     # `edited` isn't a GitHub default. The prediction reads the PR title, so
     # retitling a PR changes the answer, and without this that retitle
-    # triggers nothing - see the README section on activity types.
+    # triggers nothing - see docs/usage.md.
     types: [opened, synchronize, reopened, edited]
     branches: [master]
 
