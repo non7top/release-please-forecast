@@ -17,6 +17,10 @@ them, and posts the result as a PR comment and a label.
 The workflow around it needs the `pull_request` types `opened`, `synchronize`, `reopened` and
 `edited`, and a per-PR `concurrency` group. See [Usage](docs/usage.md) for the full workflow.
 
+The comment it posts, here for a repository that allows all three merge methods:
+
+![The release-please PREVIEW comment on a pull request: a table of what each merge method would release, then the changelog for the default method](docs/images/preview-comment.png)
+
 ## Docs
 
 - [Usage](docs/usage.md): the full workflow, requirements, triggers and concurrency
