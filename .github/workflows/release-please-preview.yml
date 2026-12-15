@@ -51,6 +51,6 @@ jobs:
       - uses: ./
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          # This repository allows all three, and the default token cannot
-          # read that setting, so it is stated here.
-          merge-methods: merge,squash,rebase
+          # The default token cannot read this repository's merge settings,
+          # so the one method it allows is stated here.
+          merge-methods: merge
