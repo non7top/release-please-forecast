@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/non7top/release-please-forecast/compare/v1.10.0...v1.10.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **action:** shorten the description to fit the Marketplace limit ([ffa526b](https://github.com/non7top/release-please-forecast/commit/ffa526b1c058f268591a84cd30418545d5d2059e))
+* **action:** shorten the description to fit the Marketplace limit ([80aa1cd](https://github.com/non7top/release-please-forecast/commit/80aa1cdc516daa5c66b948aada016a06c4991c73))
+
 ## [1.10.0](https://github.com/non7top/release-please-forecast/compare/v1.9.0...v1.10.0) (2026-12-15)
 
 
