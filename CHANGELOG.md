@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.2](https://github.com/non7top/release-please-forecast/compare/v1.10.1...v1.10.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep the prerelease suffix when comparing versions ([5ed88f5](https://github.com/non7top/release-please-forecast/commit/5ed88f5739d7b0fe6cefef7891f4ffcbceb62126))
+* keep the prerelease suffix when comparing versions ([19f3053](https://github.com/non7top/release-please-forecast/commit/19f30539ea1f22d10c62a16e992bcdf6d6378763))
+
 ## [1.10.1](https://github.com/non7top/release-please-forecast/compare/v1.10.0...v1.10.1) (2026-12-15)
 
 
