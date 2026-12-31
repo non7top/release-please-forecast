@@ -23,8 +23,8 @@
 | `bump-type`     | Predicted bump type (`"major"`/`"minor"`/`"patch"`) if this PR were merged right now. Empty in exactly the cases `version` is empty. |
 | `merge-method`  | The merge method the other outputs were predicted for (`"squash"`, `"merge"` or `"rebase"`): the first of `merge-methods`, or the first allowed method when that is empty. |
 
-Only plain `X.Y.Z` versions are recognized; a prerelease or otherwise differently shaped version
-comes back empty rather than guessed at. If the release-please dry run itself fails (auth, network,
+`X.Y.Z` and `X.Y.Z-pre` versions are recognized (a later prerelease of the same `X.Y.Z` counts as
+`patch`); any other shape comes back empty rather than guessed at. If the release-please dry run itself fails (auth, network,
 npm), the action fails with the tail of its output instead of reporting that no release is planned.
 
 When `post-comment` is `true`, the release label is also recolored by `bump-type`: red (`D93F0B`) for

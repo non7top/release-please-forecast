@@ -566,16 +566,26 @@ runs:
       run: |
         # Echo the bump type between two versions, and nothing at all
         # unless $2 is strictly newer than $1 (including when either isn't
-        # a parseable X.Y.Z). A real bump always moves the version forward,
-        # so "not strictly newer" means the number we got hold of can't be
-        # trusted - and reporting nothing beats reporting a wrong version.
-        # Any prerelease/build suffix is ignored; this action only
-        # classifies plain X.Y.Z releases.
+        # a parseable X.Y.Z[-pre]). A real bump always moves the version
+        # forward, so "not strictly newer" means the number we got hold of
+        # can't be trusted - and reporting nothing beats a wrong version.
         classify_bump() {
-          from=${1%%[-+]*}
-          to=${2%%[-+]*}
+          from_full=${1%%+*}
+          to_full=${2%%+*}
+          from=${from_full%%-*}
+          to=${to_full%%-*}
           echo "$from" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || return 0
           echo "$to" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || return 0
+          if [ "$from" = "$to" ]; then
+            from_pre=${from_full#"$from"}
+            to_pre=${to_full#"$to"}
+            # Same X.Y.Z: only a later prerelease, or the final release, is newer.
+            if [ -n "$from_pre" ] && [ "$from_pre" != "$to_pre" ] && { [ -z "$to_pre" ] ||
+                [ "$(printf '%s\n%s\n' "$from_pre" "$to_pre" | sort -V | tail -n 1)" = "$to_pre" ]; }; then
+              echo patch
+            fi
+            return 0
+          fi
           IFS='.' read -r f_major f_minor f_patch <<< "$from"
           IFS='.' read -r t_major t_minor t_patch <<< "$to"
           if [ "$t_major" -gt "$f_major" ]; then
@@ -686,10 +696,9 @@ runs:
           if grep -qE '^Would open [1-9]' dryrun-output.txt; then
             would_release=true
             # `|| true`: a heading release-please writes in some other
-            # shape (a prerelease version, say) is a missing prediction,
-            # not a reason to fail the whole action - the guard below turns
-            # it into an empty version either way.
-            candidate=$(grep -oE '^## \[?[0-9]+\.[0-9]+\.[0-9]+' dryrun-output.txt | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+            # shape is a missing prediction, not a reason to fail the whole
+            # action - the guard below turns it into an empty version.
+            candidate=$(grep -oE '^## \[?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' dryrun-output.txt | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+.*' || true)
           fi
         fi
 
@@ -707,7 +716,7 @@ runs:
           elif [ -z "$current_version" ]; then
             unreliable_reason="no current version could be read from \`.release-please-manifest.json\` - neither on \`$BASE_REF\` nor in this PR's own copy of it - so there is nothing to compare a prediction against"
           elif [ -z "$candidate" ]; then
-            unreliable_reason="release-please didn't report a plain \`X.Y.Z\` version for this release - this action only recognizes plain semver, so prereleases and other version shapes come back empty"
+            unreliable_reason="release-please didn't report an \`X.Y.Z\` or \`X.Y.Z-pre\` version for this release, so there is nothing to compare"
           else
             unreliable_reason="the version derived for this PR (\`$candidate\`) is not newer than the current \`$current_version\`. That usually means release-please couldn't find the release behind the version in \`.release-please-manifest.json\` - no \`v$current_version\` tag or GitHub release - and so replayed the whole commit history as if bootstrapping the repo. Check that \`$current_version\` was really tagged and released"
           fi
@@ -723,7 +732,7 @@ runs:
         if [ "$would_release" = true ] && [ "$IS_RELEASE_PR" != true ] \
             && grep -qE '^Would open [1-9]' dryrun-base-output.txt 2>/dev/null; then
           base_pending=true
-          base_version=$(grep -oE '^## \[?[0-9]+\.[0-9]+\.[0-9]+' dryrun-base-output.txt | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+          base_version=$(grep -oE '^## \[?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' dryrun-base-output.txt | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+.*' || true)
           base_bump=$(classify_bump "$current_version" "$base_version")
           changelog_body() { sed -n '/^body: /,/^updates: [0-9]*$/p' "$1"; }
           if [ "$(changelog_body dryrun-output.txt)" = "$(changelog_body dryrun-base-output.txt)" ]; then

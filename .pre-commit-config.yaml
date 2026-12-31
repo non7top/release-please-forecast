@@ -30,7 +30,7 @@ repos:
   #
   # The -docker variant, not the default: that one is `language: golang` and
   # builds actionlint from source, so it needs a Go toolchain new enough for
-  # its go.mod (1.25 at this rev — Debian's packaged Go is not) installed on
+  # its go.mod (1.25 at this rev - Debian's packaged Go is not) installed on
   # whatever machine runs the hook. Docker is a dependency this repo's
   # tooling already assumes, and a Go toolchain isn't.
   - repo: https://github.com/rhysd/actionlint
@@ -48,9 +48,18 @@ repos:
       - id: check-github-workflows
       - id: check-github-actions
 
+  - repo: local
+    hooks:
+      - id: classify-bump-tests
+        name: version comparison tests
+        entry: bash tests/classify-bump.sh
+        language: system
+        pass_filenames: false
+        files: ^(action\.yml|tests/)
+
   # Conventional commits are load-bearing here rather than stylistic:
   # release-please derives the next version from them, so a non-conforming
-  # message doesn't fail anything — it just quietly doesn't release, or
+  # message doesn't fail anything - it just quietly doesn't release, or
   # releases the wrong bump. See the note in pre-commit.yml about why CI
   # checks the pull request title too.
   - repo: https://github.com/compilerla/conventional-pre-commit
